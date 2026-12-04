@@ -1,6 +1,6 @@
 {
   "name": "@irvis/desktop",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "irvis desktop app: a viewer for USB-C thermal cameras",
   "author": {
