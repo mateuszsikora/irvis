@@ -128,7 +128,7 @@ A public repository gets rulesets on the free plan, so the checks that [CONTRIBU
 - does not require the branch to be up to date with `main` before merging: that would make every open pull request update after each merge, and the integrity job on `main` already reports two pull requests that break `main` together;
 - requires a pull request, with squash as the only merge method and no approving review, because the only maintainer cannot approve their own pull requests; it blocks deleting `main` and force pushes to it.
 
-The ruleset has no bypass actor. The Release workflow opens its version pull request with `GITHUB_TOKEN`, and events made with that token start no workflow, except `workflow_dispatch` and `repository_dispatch`. So `ci.yml` also runs on `workflow_dispatch`, and the workflow starts it on the version branch, waits for it and then merges as any pull request merges. "TypeScript" then checks the version commit. On a run by hand, the job "Documentation contract" does not run the contract, which would ask for a desktop document for the `version` field of a pull request that is exempt from the pull request rules ([CONTRIBUTING.md](../../CONTRIBUTING.md#what-reaches-main)). It checks instead that the branch changes nothing but that field and its lockfile entry, and fails otherwise. Skipping the job was the first plan and is rejected: a skipped job counts as a passing required check, and GitHub takes the latest check run of a name, so anyone with write access could start CI by hand on any branch and so stand in for the contract.
+The ruleset has no bypass actor. How the Release workflow's version pull request passes it: [decision](#the-version-pull-request-is-checked-by-its-own-ci-run).
 
 **Rejected:**
 
@@ -139,6 +139,19 @@ The ruleset has no bypass actor. The Release workflow opens its version pull req
 - Classic branch protection, because a ruleset can be kept as JSON in the repository and restricts the merge method.
 - Requiring an approving review, for the reason above.
 - Protecting `release` in the same change, because publishing on GitHub Pages ([#54](https://github.com/mateuszsikora/irvis/issues/54)) may remove the branch and "Promote to release".
+
+## The version pull request is checked by its own CI run
+
+Status: decided (#73)
+
+The Release workflow opens its version pull request with `GITHUB_TOKEN`. The first design assumed that events made with that token start no workflow, so the workflow started `ci.yml` by hand (`workflow_dispatch`) on the version branch, and the job "Documentation contract" checked there that the branch changes only the version. The first release, 0.1.0 on #72, showed that this does not work: GitHub did not count the passing checks of the run started by hand, so both required checks stayed "Expected — Waiting for status to be reported" and `gh pr merge` failed with `the base branch policy prohibits the merge`. GitHub had also created CI and "Desktop packages" runs on the pull request (runs 47424362466 and 47424362527, event `pull_request`), held with the conclusion `action_required`; they were deleted while looking for the cause, and GitHub does not document why it held them. After the owner closed and reopened #72, both started at once.
+
+So the workflow now waits up to 30 minutes for a CI run of the pull request that GitHub does not hold. For a held run it tries to approve it with `GITHUB_TOKEN` and otherwise asks the owner to approve it; when there is no run at all, it asks the owner to close and reopen the pull request. Either way a release may need one more action of the owner. On that run the job "Documentation contract" checks that the pull request changes nothing but the version, instead of the contract, which would ask for a desktop document for the `version` field. It does that only for a pull request by `github-actions[bot]` from a branch `chore/release-*` of this repository: a fork cannot open a pull request under that author, and so cannot use the lighter check. `ci.yml` no longer runs by hand, because such a run cannot stand in for a pull request's checks.
+
+**Rejected:**
+
+- Approving the held runs without changing `ci.yml`, because the contract fails on the version pull request with rule F7.
+- A GitHub App token that opens the pull request, so that CI would start like on anyone's pull request, for the reason in the [ruleset decision](#ci-checks-are-required-through-a-ruleset-once-the-repository-is-public): it needs an app and a private-key secret.
 
 ## Dependabot alerts are on and its security updates are off
 
