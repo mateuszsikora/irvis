@@ -27,12 +27,12 @@ jobs:
     name: Set the version
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    # Includes up to 30 minutes of waiting for someone to approve CI on the
-    # version pull request, and that CI run.
+    # Includes up to 30 minutes of waiting for CI to run on the version pull
+    # request, and that CI run.
     timeout-minutes: 60
     permissions:
-      # actions: approves the version pull request's CI run, if GitHub lets
-      # GITHUB_TOKEN do that, and waits for it.
+      # actions: tries to approve the version pull request's CI run (best
+      # effort) and waits for it.
       actions: write
       contents: write
       pull-requests: write
@@ -169,41 +169,47 @@ jobs:
           fi
           # The ruleset counts only the checks of the pull request's own CI
           # run (event pull_request); checks of a run started by hand do not
-          # count. GitHub holds a run of a pull request opened with
-          # GITHUB_TOKEN until someone approves it (conclusion action_required).
+          # count. On #72, opened with GITHUB_TOKEN, GitHub held that run
+          # (conclusion action_required); closing and reopening the pull
+          # request by the owner starts one in any case. Every 15 seconds for
+          # up to 30 minutes, until a run of the version commit is not held.
           head=$(git rev-parse HEAD)
           latest() {
             gh run list --workflow ci.yml --event pull_request --commit "$head" --limit 1 \
               --json databaseId,conclusion --jq '.[0] // empty | "\(.databaseId) \(.conclusion)"'
           }
-          ci=''
-          for attempt in $(seq 1 12); do
-            ci=$(latest)
-            if [ -n "$ci" ]; then break; fi
-            sleep 5
-          done
-          if [ -z "$ci" ]; then
-            echo "::error::CI did not start on $url; close it, delete the branch $branch and run again"
-            exit 1
-          fi
-          run=${ci%% *}
-          if [ "${ci#* }" = action_required ]; then
-            if gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$run/approve" > /dev/null; then
-              echo "approved CI run $run"
-            else
-              echo "::notice::approve the workflows on $url (\"Approve workflows to run\"); this run waits for CI there for up to 30 minutes"
-              echo "Waiting for someone to approve the workflows on $url" >> "$GITHUB_STEP_SUMMARY"
+          approve=''
+          for attempt in $(seq 1 120); do
+            # A failed request counts as no run yet.
+            ci=$(latest) || ci=''
+            case "$ci" in
+              '')
+                if [ "$attempt" = 5 ]; then
+                  echo "::notice::CI did not start on $url; close and reopen it, and this run goes on"
+                fi
+                ;;
+              *' action_required')
+                if [ -z "$approve" ]; then
+                  approve=tried
+                  # Best effort: GitHub documents the endpoint for fork pull requests.
+                  if gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/${ci%% *}/approve" > /dev/null 2>&1; then
+                    echo "approved CI run ${ci%% *}"
+                  else
+                    echo "::notice::GITHUB_TOKEN could not approve CI on $url; approve the workflows there (\"Approve workflows to run\"), and this run goes on"
+                  fi
+                fi
+                ;;
+              *) break ;;
+            esac
+            if [ "$attempt" = 120 ]; then
+              echo "::error::CI did not run on $url within 30 minutes; close it, delete the branch $branch and run again"
+              exit 1
             fi
-            for attempt in $(seq 1 120); do
-              ci=$(latest)
-              if [ "${ci#* }" != action_required ]; then break; fi
-              if [ "$attempt" = 120 ]; then
-                echo "::error::nobody approved CI on $url within 30 minutes; close it, delete the branch $branch and run again"
-                exit 1
-              fi
-              sleep 15
-            done
-            run=${ci%% *}
+            sleep 15
+          done
+          run=${ci%% *}
+          if [ "$attempt" -gt 5 ]; then
+            echo "Waited $(( (attempt - 1) * 15 )) seconds for CI to run on $url" >> "$GITHUB_STEP_SUMMARY"
           fi
           if ! gh run watch "$run" --exit-status --interval 15 > /dev/null; then
             echo "::error::CI failed on $url ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run); fix main, close the pull request, delete the branch and run again"
