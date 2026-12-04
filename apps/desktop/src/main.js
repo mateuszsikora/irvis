@@ -14,16 +14,21 @@ import {
 } from './capture.js';
 import { openControl } from './control.js';
 import { installPhotoStorage, installRecordingStorage, installSaveAs } from './recordings.js';
+import { addUpdateMenu, createUpdates, currentUpdateMode, updateSettings } from './updates.js';
 import {
   app,
   BrowserWindow,
   dialog,
   ipcMain,
+  Menu,
+  MenuItem,
   protocol,
   net,
   session,
+  shell,
   systemPreferences,
 } from 'electron';
+import electronUpdater from 'electron-updater';
 import { spawn } from 'node:child_process';
 import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -314,5 +319,48 @@ async function boot() {
   await window.loadURL('app://irvis/');
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', stop);
+  await startUpdates();
+}
+/** Update checks, in packages only. */
+async function startUpdates() {
+  const mode = currentUpdateMode(app);
+  if (!mode) return;
+  // Chosen here rather than by electron-updater's `autoUpdater`, which takes a
+  // deb's updater wherever resources/package-type says deb: electron-builder
+  // writes that file into linux-unpacked, which the AppImage is built from too.
+  const { AppImageUpdater, DebUpdater, MacUpdater, NsisUpdater } = electronUpdater;
+  const Updater =
+    process.platform === 'win32'
+      ? NsisUpdater
+      : process.platform === 'darwin'
+        ? MacUpdater
+        : process.env.APPIMAGE
+          ? AppImageUpdater
+          : DebUpdater;
+  const autoUpdater = new Updater();
+  autoUpdater.autoDownload = false;
+  // Every installation, one running a prerelease too, follows the latest stable release.
+  autoUpdater.allowPrerelease = false;
+  // Releases carry no blockmaps, so every update is a full download.
+  autoUpdater.disableDifferentialDownload = true;
+  const updates = createUpdates({
+    updater: autoUpdater,
+    mode,
+    version: app.getVersion(),
+    platform: process.platform,
+    arch: process.arch,
+    showMessageBox: (options) =>
+      window && !window.isDestroyed()
+        ? dialog.showMessageBox(window, options)
+        : dialog.showMessageBox(options),
+    openExternal: (url) => shell.openExternal(url),
+    setProgress: (fraction) => {
+      if (window && !window.isDestroyed()) window.setProgressBar(fraction);
+    },
+    settings: updateSettings(resolve(app.getPath('userData'), 'updates.json')),
+    log: (message) => console.warn(message),
+  });
+  await updates.start();
+  addUpdateMenu(Menu, MenuItem, process.platform, updates);
 }
 void boot();

@@ -15,9 +15,12 @@ the material, in this form:
 Third-party npm packages are not listed here, except the two below whose
 licences ask for more than their notice. The web build carries the licence
 texts of the npm packages bundled into it in THIRD-PARTY-LICENSES.md, next to
-index.html (resources/web/ in the desktop packages); node-usb and its runtime
-dependencies keep theirs in app.asar; Electron and Chromium ship theirs as
-LICENSE.electron.txt and LICENSES.chromium.html in the desktop packages.
+index.html (resources/web/ in the desktop packages); the desktop packages
+carry those bundled into the main process (electron-updater and its
+dependencies, fflate) in resources/THIRD-PARTY-LICENSES.main.md; node-usb and
+its runtime dependencies keep theirs in app.asar; Electron and Chromium ship
+theirs as LICENSE.electron.txt and LICENSES.chromium.html in the desktop
+packages.
 
 LeoDJ/P2Pro-Viewer (https://github.com/LeoDJ/P2Pro-Viewer)
 Copyright (c) 2023 LeoDJ

@@ -39,6 +39,11 @@ export default {
   copyright: 'Copyright (c) 2026 Mateusz Sikora',
   artifactName: '${productName}-${version}-${os}-${arch}.${ext}',
   directories: { output: 'release' },
+  // Writes app-update.yml into each package and latest.yml, latest-mac.yml and
+  // latest-linux.yml next to them, which the Release workflow attaches; the
+  // packages are published by that workflow, never by electron-builder
+  // (--publish never). docs/features/desktop-technical.md#updates
+  publish: { provider: 'github', owner: 'mateuszsikora', repo: 'irvis' },
   beforePack: requireFfmpeg,
   // esbuild bundles everything except Electron and node-usb into dist/.
   files: [
@@ -62,6 +67,8 @@ export default {
     },
     { from: resolve(repository, 'LICENSE'), to: 'LICENSE.irvis.txt' },
     { from: resolve(repository, 'NOTICE'), to: 'NOTICE.irvis.txt' },
+    // esbuild drops the licence comments of what it bundles into main.cjs.
+    { from: 'dist/THIRD-PARTY-LICENSES.main.md', to: 'THIRD-PARTY-LICENSES.main.md' },
     { from: libusb, to: 'libusb', filter: ['COPYING', 'AUTHORS'] },
   ],
   mac: {
