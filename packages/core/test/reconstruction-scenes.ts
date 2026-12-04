@@ -1,4 +1,5 @@
 import type { Yuv420Frame, YuyvFrame } from '../src/frames.ts';
+import { simulateYUYVtoI420 } from '../src/reconstruction/index.ts';
 import { random, rawOf } from './irvis-scenes.ts';
 export interface ReconstructionScene {
   name: string;
@@ -96,4 +97,31 @@ export function toNV12(frame: Yuv420Frame): Yuv420Frame {
       { offset: uvOffset, stride },
     ],
   };
+}
+
+/**
+ * I420 like `simulateYUYVtoI420`, with the two chroma rows of a pair combined by another rule:
+ * rounded (libyuv), truncated, or only the upper or the lower row kept.
+ */
+export function averageChroma(
+  frame: YuyvFrame,
+  rule: 'rounded' | 'truncated' | 'upper' | 'lower',
+): Yuv420Frame {
+  const planar = simulateYUYVtoI420(frame),
+    { width, height } = frame,
+    size = width * height;
+  for (let y = 0; y < height; y += 2)
+    for (let x = 0; x < width; x++) {
+      const a = frame.data[(y * width + x) * 2 + 1]!,
+        b = frame.data[((y + 1) * width + x) * 2 + 1]!;
+      planar.data[size + ((x % 2) * size) / 4 + ((y / 2) * width) / 2 + Math.floor(x / 2)] =
+        rule === 'rounded'
+          ? (a + b + 1) >> 1
+          : rule === 'truncated'
+            ? (a + b) >> 1
+            : rule === 'upper'
+              ? a
+              : b;
+    }
+  return planar;
 }

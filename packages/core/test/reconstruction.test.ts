@@ -1,10 +1,12 @@
+import { readFile } from 'node:fs/promises';
+import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import {
   compareFrames,
   reconstructPlanar,
   simulateYUYVtoI420,
 } from '../src/reconstruction/index.ts';
-import { scene, toNV12 } from './reconstruction-scenes.ts';
+import { averageChroma, scene, toNV12 } from './reconstruction-scenes.ts';
 const options = { thermal: { firstRow: 48, rows: 48 }, image: { firstRow: 0, rows: 48 } };
 describe('planar reconstruction', () => {
   it('preserves low bytes and models rounded chroma including extremes', () => {
@@ -51,23 +53,65 @@ describe('planar reconstruction', () => {
             planar = simulateYUYVtoI420(s.frame);
           const result = reconstructPlanar(planar, options);
           const metrics = compareFrames(s.raw, result.raw, planar, options.thermal, 1 / 64, 0);
-          const minimumExact = blur ? (garbage ? 0.44 : 0.918) : garbage ? 0.947 : 0.991;
-          const maximumMean = blur ? (garbage ? 8.83 : 0.64) : garbage ? 4.46 : 0.036;
+          const minimumExact = blur ? (garbage ? 0.44 : 0.917) : garbage ? 0.947 : 0.991;
+          const maximumMean = blur ? (garbage ? 8.9 : 0.64) : garbage ? 4.46 : 0.036;
           expect(metrics.exactMatch).toBeGreaterThanOrEqual(minimumExact);
           expect(metrics.meanAbsoluteError).toBeLessThanOrEqual(maximumMean);
           const model = compareFrames(result.raw, result.raw, planar, options.thermal, 1 / 64, 0);
           expect(model.yMatch).toBe(1);
           expect(model.chromaModelMatch).toBe(1);
+          // 2c + 1 is admissible, but on rounded input it is always a wrong pair: bound how often
+          // it wins (measured maxima per scene of 1536 pairs: 1, 39, 25 and 213).
+          let unrounded = 0;
           for (let y = 0; y < 48; y += 2)
             for (let x = 0; x < 64; x++) {
               const i = y * 64 + x;
-              const average = (values: Uint16Array): number =>
-                ((values[i]! >> 8) + (values[i + 64]! >> 8) + 1) >> 1;
-              expect(average(result.raw)).toBe(average(s.raw));
+              const sum = (values: Uint16Array): number =>
+                (values[i]! >> 8) + (values[i + 64]! >> 8);
+              const c = (sum(s.raw) + 1) >> 1;
+              expect(Math.abs(sum(result.raw) - 2 * c)).toBeLessThanOrEqual(1);
+              if (sum(result.raw) === 2 * c + 1) unrounded++;
             }
+          expect(unrounded).toBeLessThanOrEqual(blur ? (garbage ? 215 : 25) : garbage ? 40 : 1);
           expect(result.passes).toBeLessThanOrEqual(4);
           expect(result.uncertain.every((v, i) => v === 1 - result.confident[i]!)).toBe(true);
         }
+  });
+  it('pins synthetic regression quality with truncated chroma', () => {
+    for (let seed = 1; seed <= 20; seed++)
+      for (const blur of [false, true])
+        for (const garbage of [false, true]) {
+          const s = scene('random', 64, 48, seed, blur, garbage),
+            planar = averageChroma(s.frame, 'truncated');
+          const result = reconstructPlanar(planar, options);
+          const metrics = compareFrames(s.raw, result.raw, planar, options.thermal, 1 / 64, 0);
+          const minimumExact = blur ? (garbage ? 0.432 : 0.701) : garbage ? 0.942 : 0.988;
+          const maximumMean = blur ? (garbage ? 8.95 : 1.2) : garbage ? 4.47 : 0.08;
+          expect(metrics.exactMatch).toBeGreaterThanOrEqual(minimumExact);
+          expect(metrics.meanAbsoluteError).toBeLessThanOrEqual(maximumMean);
+        }
+  });
+  it('recovers a real frame on a high-byte boundary under every chroma averaging rule', async () => {
+    // Browser frames on macOS do not follow libyuv's rounded average: without the 2c + 1 sum,
+    // thousands of pixels came out exactly 256 raw (4 K) low where noise crosses a high byte.
+    const root = new URL('../../../fixtures/infiray-p2pro/static-wall/', import.meta.url);
+    const packed = gunzipSync(await readFile(new URL('000000.yuyv.gz', root)));
+    for (const shift of [0, 224]) {
+      const data = new Uint8Array(packed),
+        view = new DataView(data.buffer, data.byteOffset, data.byteLength),
+        raw = new Uint16Array(256 * 192);
+      for (let i = 0; i < raw.length; i++) {
+        raw[i] = view.getUint16(98304 + i * 2, true) + shift;
+        view.setUint16(98304 + i * 2, raw[i]!, true);
+      }
+      const frame = { kind: 'yuyv' as const, width: 256, height: 384, timestamp: 0, data };
+      for (const rule of ['rounded', 'truncated', 'upper', 'lower'] as const) {
+        const result = reconstructPlanar(averageChroma(frame, rule), {
+          thermal: { firstRow: 192, rows: 192 },
+        });
+        expect(result.raw, `${rule}, shift ${shift}`).toEqual(raw);
+      }
+    }
   });
   it('reports known errors in flat reference pixels', () => {
     const s = scene('background', 4, 4),

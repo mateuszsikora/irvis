@@ -28,6 +28,18 @@ interface Candidate {
   b: number;
   cost: number;
 }
+/**
+ * Candidates per row pair. Three high-byte sums need more room than two: at 32 the later edge
+ * and gradient proposals were cut off. With the brightness hint enabled up to 51 pairs can be
+ * proposed before duplicates are removed, so the hint's proposal, added last, is the first cut.
+ */
+const MAX_CANDIDATES = 48;
+/**
+ * Extra cost of a high-byte sum of 2c + 1, which libyuv's rounded average cannot produce but a
+ * truncated average or a single sampled row can, as browser frames on macOS appear to. At 4 the
+ * one-byte-low pair won again on real frames; see the reconstruction decision.
+ */
+const UNROUNDED_SUM_COST = 2;
 const distance = (a: number, b: number): number => Math.sqrt(Math.abs(a - b));
 
 export function reconstructPlanar(
@@ -53,6 +65,9 @@ export function reconstructPlanar(
   const w = frame.width,
     h = thermal.rows,
     pairs = h / 2;
+  // -64 is the mean offset of a rounded average (c is about (A + B) / 2 + 0.25 high bytes); a
+  // truncated one puts the estimate about 128 raw low, within the ±1 high byte that every
+  // proposal below adds around it.
   const estimate = (x: number, p: number): number => {
     const y = thermal.firstRow + Math.max(0, Math.min(pairs - 1, p)) * 2;
     return chroma(frame, x, y) * 256 - 64 + (luma(frame, x, y) + luma(frame, x, y + 1)) / 2;
@@ -79,14 +94,26 @@ export function reconstructPlanar(
         const level = luma(frame, x, image.firstRow + row);
         return Math.max(0, Math.abs(raw - hint.raw[level]!) - hint.tolerance[level]!) / 16;
       };
+      // The chroma byte is the two high bytes averaged by an unknown rule: rounded (libyuv),
+      // truncated or one row sampled. Their sum is therefore 2c - 1, 2c or 2c + 1 (with one row
+      // sampled, only while the rows differ by at most one high byte).
       const add = (high: number): void => {
-        for (const sum of [2 * c, 2 * c - 1]) {
+        for (const sum of [2 * c, 2 * c - 1, 2 * c + 1]) {
           const other = sum - high;
-          if (high < 0 || high > 255 || other < 0 || other > 255 || list.length >= 32) continue;
+          if (high < 0 || high > 255 || other < 0 || other > 255 || list.length >= MAX_CANDIDATES)
+            continue;
           const a = high * 256 + loA,
             b = other * 256 + loB;
           if (!list.some((v) => v.a === a && v.b === b))
-            list.push({ a, b, cost: distance(a, b) + hintCost(a, p * 2) + hintCost(b, p * 2 + 1) });
+            list.push({
+              a,
+              b,
+              cost:
+                distance(a, b) +
+                hintCost(a, p * 2) +
+                hintCost(b, p * 2 + 1) +
+                (sum > 2 * c ? UNROUNDED_SUM_COST : 0),
+            });
         }
       };
       // Smooth solutions, edges supported by either neighbour, and a linear gradient.
