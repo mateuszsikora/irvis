@@ -184,19 +184,24 @@ jobs:
             ci=$(latest) || ci=''
             case "$ci" in
               '')
-                if [ "$attempt" = 5 ]; then
+                # After a minute, and again every 5 minutes, so that the
+                # end of the log shows it.
+                if [ $((attempt % 20)) = 5 ]; then
                   echo "::notice::CI did not start on $url; close and reopen it, and this run goes on"
                 fi
                 ;;
               *' action_required')
                 if [ -z "$approve" ]; then
-                  approve=tried
+                  approve=$attempt
                   # Best effort: GitHub documents the endpoint for fork pull requests.
                   if gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/${ci%% *}/approve" > /dev/null 2>&1; then
                     echo "approved CI run ${ci%% *}"
-                  else
-                    echo "::notice::GITHUB_TOKEN could not approve CI on $url; approve the workflows there (\"Approve workflows to run\"), and this run goes on"
+                    approve=ok
                   fi
+                fi
+                # Right away, and again every 5 minutes.
+                if [ "$approve" != ok ] && [ $(( (attempt - approve) % 20 )) = 0 ]; then
+                  echo "::notice::GITHUB_TOKEN could not approve CI on $url; approve the workflows there (\"Approve workflows to run\"), and this run goes on"
                 fi
                 ;;
               *) break ;;
