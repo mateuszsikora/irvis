@@ -395,13 +395,35 @@ Every job in `ci.yml` and `promote.yml` runs on `ubuntu-24.04`, like the jobs of
 
 ## Planar reconstruction preserves the rounded chroma observation
 
-Status: decided (#8)
+Status: superseded (#75)
+
+Decided in #8. Replaced by [any rule for averaging two chroma rows](#planar-reconstruction-accepts-any-rule-for-averaging-two-chroma-rows).
 
 `reconstructPlanar` enumerates at most 32 high-byte pairs per vertical pair. Both high-byte sums compatible with `(a + b + 1) >> 1` are considered; low bytes are never changed. Smooth, neighbouring-edge and interpolated-gradient proposals keep the search bounded instead of enumerating all 512 possible pairs. Column Viterbi followed by at most four alternating ICM sweeps minimizes square-root differences and a brightness hint cost. This is an approximation: a candidate omitted from the bounded set cannot win.
 
 The hint fits weighted isotonic regression to per-brightness medians of paired-row raw estimates. Median absolute deviations set its tolerance; clipped squared residuals against a median baseline set R². Fewer than 32 samples, fewer than four brightness levels, or R² below 0.7 disables it. Only pairs with brightness difference at most two train the mapping, to reduce edge contamination. Brightness must increase with raw value and the image must be spatially registered; inverted palettes are not supported.
 
 A final local cost margin of at least four marks both pixels confident. This is a heuristic within the candidate set, not proof of exact recovery; large errors can remain confident. Full uncertainty calibration and real browser transfer models need measured fixtures. No browser integration is included here.
+
+## Planar reconstruction accepts any rule for averaging two chroma rows
+
+Status: decided (#75)
+
+In Chrome and Safari on macOS the live image showed scattered pixels exactly 256 raw (4 K at high gain) too cold, clustered where the scene's noise crosses a high byte (for example around 18.85 °C, raw 73 × 256); Electron, reading exact YUYV, showed none. The M3 comparison had the same signature: browser minima 2–3 K below the exact stream, maxima equal. The frames did not follow libyuv's rounded average `(a + b + 1) >> 1`. A truncated average `(a + b) >> 1`, or chroma kept from one row, gives a pair whose high bytes sum to 2c + 1; the rounded model only offered 2c − 1 and 2c, so the nearest candidate was always one high byte lower. Which rule AVFoundation applies was not measured; the symptom matches all three.
+
+`reconstructPlanar` therefore considers the sums 2c − 1, 2c and 2c + 1 for every proposal. With one row kept, the sum is admissible only while the two rows differ by at most one high byte (512 raw, 8 K at high gain); a larger edge inside a pair still has no true candidate. A 2c + 1 pair costs 2 more, so that the rounded model still wins ties on libyuv frames. Three sums fill the candidate list sooner, so it holds 48 instead of 32: at 32, the later edge and gradient proposals were cut off and synthetic accuracy fell.
+
+The improvement was measured on a flat scene. On the ten static-wall fixture frames shifted in steps of 32 raw, without the hint (as in the browser), the rounded model gave 62 309 wrong pixels under truncation and about 25 000 with one row kept, about 70% of them marked confident; the new rule gives none with rounded, truncated, upper-row or lower-row chroma. Scenes with edges gain much less. On the synthetic 64×48 seeds 1–20 without the hint, wrong pixels went from 3 161 to 2 089 (sharp) and from 29 425 to 28 126 (blurred) under truncation, and stayed about the same with one row kept; truncation and single-row chroma remain well behind libyuv rounding there (with the hint and a monotonic image, minimum exactness of a blurred scene is 0.70 under truncation against 0.92 rounded). With libyuv rounding, the worst blurred cases moved slightly (minimum exactness with a monotonic image 0.918 → 0.9176, maximum mean error with a garbage image 8.83 → 8.89 K), and a 2c + 1 pair, always wrong on such input, wins in at most 213 of 1 536 pairs in the worst scene (blurred, garbage image). Not every −4 K error comes from the averaging rule: the M3 desktop trial found five in a simulation with libyuv rounding ([M3](../findings/m3.md#real-camera-electron-results)), and this change does not address them.
+
+The cost of the extra candidates is not settled. Measured here with old and new code interleaved (Apple M2 Pro, Node 26, a machine busy with other work), the median per 256×192 frame without the hint went from 49 to 67–71 ms on the static-wall frames and from 81 to 121 ms on synthetic scenes; another interleaved run measured 66–74 ms before and 72–73 ms after on static-wall. A controlled benchmark is needed before quoting a figure.
+
+Low bytes are never changed. Smooth, neighbouring-edge and interpolated-gradient proposals keep the search bounded instead of enumerating all 512 possible pairs. Column Viterbi followed by at most four alternating ICM sweeps minimizes square-root differences and a brightness hint cost. This is an approximation: a candidate omitted from the bounded set cannot win.
+
+The hint fits weighted isotonic regression to per-brightness medians of paired-row raw estimates. Median absolute deviations set its tolerance; clipped squared residuals against a median baseline set R². Fewer than 32 samples, fewer than four brightness levels, or R² below 0.7 disables it. Only pairs with brightness difference at most two train the mapping, to reduce edge contamination. Brightness must increase with raw value and the image must be spatially registered; inverted palettes are not supported.
+
+A final local cost margin of at least four marks both pixels confident. This is a heuristic within the candidate set, not proof of exact recovery; large errors can remain confident.
+
+**Rejected:** a cost of 0 for 2c + 1 (symmetric) or 1 (both also gave no errors on the shifted static-wall frames, but more wrong pixels with libyuv rounding: 4.31% and 4.20% of the blurred synthetic seeds with a monotonic image, against 4.09% at 2); a cost of 3 (4.04% there, but not measured on static-wall, where 4 already gave 316 errors under truncation, so 2 keeps a margin below the failing value); detecting the rule per stream and narrowing the sums again (no measured browser frames to calibrate it, and a wrong guess brings the artifacts back); hiding uncertain pixels in the viewer (most of the wrong pixels were confident); a candidate set of 32 with three sums only for the smooth proposals (no faster in an interleaved measurement and slightly less accurate).
 
 ## Functional test timeouts allow shared runner contention
 
