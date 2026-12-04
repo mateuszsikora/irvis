@@ -22,7 +22,7 @@ Invalid offsets and lengths throw `Invalid byte range.` A Worker sink rejects ov
 
 ## Tests
 
-`test/recorder.test.ts` covers bounded submissions, independent frame copies, lossless values, supplied timestamps, durable-prefix crash recovery, the one-second stall deadline, and Blob slicing. `test/audio-sidecar.test.ts` checks packet alignment and recovery at every truncated tail offset. `test/browser.mjs` uses Playwright Chromium and ffprobe to exercise OPFS recording, playback, silent/audio MP4, track cleanup, annotations and deletion.
+`test/recorder.test.ts` covers bounded submissions, independent frame copies, lossless values, supplied timestamps, durable-prefix crash recovery, the one-second stall deadline, and Blob slicing. `test/audio-sidecar.test.ts` checks packet alignment and recovery at every truncated tail offset. `test/browser.mjs` uses Playwright Chromium and ffprobe to exercise OPFS recording, playback, silent/audio MP4, track cleanup, PNG export, the measurement overlay's alignment at 200%, annotations and deletion.
 
 ## See also
 

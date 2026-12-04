@@ -1,0 +1,190 @@
+import { orientedPoint, type Orientation } from './pointer.ts';
+import type { Marker } from './measurements.ts';
+
+/**
+ * The measurements of one drawn frame, apart from its picture: shapes and
+ * markers in pixels of the unrotated thermal image. `drawOverlay` draws them
+ * at any size, so the viewer shows them at screen resolution and an export
+ * draws them only if asked, after upscaling the picture.
+ */
+export interface Overlay {
+  image: { width: number; height: number };
+  orientation: Orientation;
+  shapes: {
+    kind: 'Line' | 'Area';
+    from: { x: number; y: number };
+    to: { x: number; y: number };
+    area: { x: number; y: number; width: number; height: number };
+    selected: boolean;
+  }[];
+  markers: (Marker & { selected: boolean })[];
+}
+
+/**
+ * Where the presented (rotated and mirrored) image lies on a target canvas:
+ * its top-left corner `left`, `top`, `scale` target pixels per image pixel,
+ * and `unit` target pixels per overlay unit. In overlay units a line is 1
+ * wide, a cross 7 across and a label 8 px sans-serif text. Labels stay
+ * inside `labels`, a rectangle in target pixels, by default the picture.
+ */
+export interface OverlayPlacement {
+  left: number;
+  top: number;
+  scale: number;
+  unit: number;
+  labels?: { left: number; top: number; width: number; height: number };
+}
+
+/** Green for the selected object's shape and markers, white for the rest. */
+const SELECTED = '#00ff80';
+
+/** A rectangle in overlay units; `right` and `bottom` are exclusive. */
+export interface Rect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+/** 8 px text reaches about 8 units above its baseline and 1 below. */
+const LABEL_ASCENT = 8;
+/** What a label at baseline `x`, `y` covers, with its 1-unit black outline. */
+function labelRect(x: number, y: number, width: number): Rect {
+  return { left: x - 1, top: y - LABEL_ASCENT - 1, right: x + width + 1, bottom: y + 2 };
+}
+/** What a marker's cross, 7 units across around its centre, covers. */
+export function crossRect(centre: { x: number; y: number }): Rect {
+  return {
+    left: centre.x - 3.5,
+    top: centre.y - 3.5,
+    right: centre.x + 3.5,
+    bottom: centre.y + 3.5,
+  };
+}
+/**
+ * Where a label goes, as the start of its baseline, for the cross centred at
+ * `centre`: right of the cross, else left of it, else below or above either
+ * side; the first spot inside `bounds` that covers nothing in `taken` (crosses
+ * and labels already placed). With no free spot the first one inside is used,
+ * and when none is inside the label is pushed against the edge. Its rect
+ * joins `taken`. Everything is in overlay units.
+ */
+export function placeLabel(
+  centre: { x: number; y: number },
+  width: number,
+  bounds: { width: number; height: number },
+  taken: Rect[],
+): { x: number; y: number } {
+  const right = centre.x + 4.5,
+    left = centre.x - 4.5 - width,
+    baseline = centre.y + 2.5;
+  // One label's height with its outline, so labels stack without overlapping.
+  const step = LABEL_ASCENT + 3;
+  const spots = [0, step, -step].flatMap((dy) =>
+    [right, left].map((x) => ({ x, y: baseline + dy })),
+  );
+  const inside = (s: { x: number; y: number }) =>
+    s.x >= 0 && s.x + width <= bounds.width && s.y - LABEL_ASCENT >= 0 && s.y < bounds.height;
+  const free = (s: { x: number; y: number }) => {
+    const r = labelRect(s.x, s.y, width);
+    return taken.every(
+      (t) => r.left >= t.right || t.left >= r.right || r.top >= t.bottom || t.top >= r.bottom,
+    );
+  };
+  const spot = spots.find((s) => inside(s) && free(s)) ??
+    spots.find(inside) ?? {
+      x: Math.max(0, Math.min(right, bounds.width - width)),
+      y: Math.min(bounds.height - 1, Math.max(LABEL_ASCENT, baseline)),
+    };
+  taken.push(labelRect(spot.x, spot.y, width));
+  return spot;
+}
+
+/**
+ * Draws `overlay` on `ctx` where `at` puts the presented image. Shapes and
+ * crosses turn with the image; labels stay upright and unmirrored, each
+ * marker's temperature beside its cross, stroked black under white fill so
+ * it reads on any palette colour. A label repeated on the same pixel (the
+ * frame's maximum is also an area's) is written once.
+ */
+export function drawOverlay(
+  ctx: CanvasRenderingContext2D,
+  overlay: Overlay,
+  at: OverlayPlacement,
+): void {
+  const { image, orientation } = overlay;
+  const { left, top, scale, unit } = at;
+  const target = (x: number, y: number) => {
+    const p = orientedPoint({ x, y }, image, orientation);
+    return { x: left + p.x * scale, y: top + p.y * scale };
+  };
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.lineWidth = unit;
+  ctx.lineCap = 'butt';
+  for (const shape of overlay.shapes) {
+    ctx.strokeStyle = shape.selected ? SELECTED : 'white';
+    ctx.beginPath();
+    if (shape.kind === 'Area') {
+      // Along the outer edges of the area's pixels.
+      const a = target(shape.area.x, shape.area.y);
+      const b = target(shape.area.x + shape.area.width, shape.area.y + shape.area.height);
+      ctx.rect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+    } else {
+      const a = target(shape.from.x + 0.5, shape.from.y + 0.5);
+      const b = target(shape.to.x + 0.5, shape.to.y + 0.5);
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+    }
+    ctx.stroke();
+  }
+  const centres = overlay.markers.map((m) => target(m.x + 0.5, m.y + 0.5));
+  const arm = 3.5 * unit;
+  overlay.markers.forEach((marker, i) => {
+    const c = centres[i]!;
+    ctx.strokeStyle = marker.selected ? SELECTED : 'white';
+    ctx.beginPath();
+    ctx.moveTo(c.x - arm, c.y);
+    ctx.lineTo(c.x + arm, c.y);
+    ctx.moveTo(c.x, c.y - arm);
+    ctx.lineTo(c.x, c.y + arm);
+    ctx.stroke();
+  });
+  // Labels are placed in overlay units inside `labels`, by default the presented image.
+  const quarter = orientation.rotation % 180 !== 0;
+  const area = at.labels ?? {
+    left,
+    top,
+    width: (quarter ? image.height : image.width) * scale,
+    height: (quarter ? image.width : image.height) * scale,
+  };
+  ctx.setTransform(unit, 0, 0, unit, area.left, area.top);
+  ctx.font = '8px sans-serif';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'black';
+  ctx.fillStyle = 'white';
+  const bounds = { width: area.width / unit, height: area.height / unit };
+  const inUnits = centres.map((c) => ({
+    x: (c.x - area.left) / unit,
+    y: (c.y - area.top) / unit,
+  }));
+  // A cross outside `labels` (scrolled out of view) gets no label: one pushed
+  // to the edge would read as a temperature of what lies there.
+  const shown = inUnits.map((c) => {
+    const r = crossRect(c);
+    return r.right > 0 && r.left < bounds.width && r.bottom > 0 && r.top < bounds.height;
+  });
+  const taken = inUnits.filter((_, i) => shown[i]).map(crossRect);
+  const labelled = new Set<string>();
+  overlay.markers.forEach((marker, i) => {
+    if (!shown[i]) return;
+    const key = `${marker.x},${marker.y},${marker.label}`;
+    if (labelled.has(key)) return;
+    labelled.add(key);
+    const width = Math.ceil(ctx.measureText(marker.label).width);
+    const { x, y } = placeLabel(inUnits[i]!, width, bounds, taken);
+    ctx.strokeText(marker.label, x, y);
+    ctx.fillText(marker.label, x, y);
+  });
+  ctx.restore();
+}

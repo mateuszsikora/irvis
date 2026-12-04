@@ -1,9 +1,8 @@
-import { orientPhoto } from './photos.ts';
-import { analyze, geometry, type AnalysisSettings, type Marker } from './measurements.ts';
-import { orientedPixel, type Orientation } from './pointer.ts';
+import { analyze, geometry, initialAnalysis, type AnalysisSettings } from './measurements.ts';
+import { drawOverlay, type Overlay } from './overlay.ts';
 import {
   autoRange,
-  exportRenderedPng,
+  exportSnapshot,
   type JsonValue,
   type ThermalFrame,
   type SnapshotOptions,
@@ -47,6 +46,20 @@ export interface ViewSettings {
   alarmGeneration?: number;
 }
 
+/** The viewer's display before the user changes anything. */
+export const initialSettings: ViewSettings = {
+  palette: 'iron',
+  range: null,
+  locked: false,
+  rotation: 0,
+  mirrorX: false,
+  mirrorY: false,
+  smooth: false,
+  uncertain: false,
+  gain: 'high',
+  analysis: initialAnalysis,
+};
+
 /** Shown while a frame's camera emissivity or reflected temperature is unknown. */
 export const CAMERA_CORRECTION_UNKNOWN =
   'Camera correction could not be read. Readings are shown as the camera reported them; Host correction is not applied.';
@@ -65,66 +78,12 @@ function cameraCorrectionKnown(state: CameraStateSnapshot): boolean {
   }
 }
 
-/** A rectangle in canvas pixels; `right` and `bottom` are exclusive. */
-export interface Rect {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-}
-/** 8 px text reaches about 8 pixels above its baseline and 1 below. */
-const LABEL_ASCENT = 8;
-/** What a label at baseline `x`, `y` covers, with its 1-pixel black outline. */
-function labelRect(x: number, y: number, width: number): Rect {
-  return { left: x - 1, top: y - LABEL_ASCENT - 1, right: x + width + 1, bottom: y + 2 };
-}
-/** What a marker's 7-pixel cross covers. */
-export function crossRect(marker: { x: number; y: number }): Rect {
-  return { left: marker.x - 3, top: marker.y - 3, right: marker.x + 4, bottom: marker.y + 4 };
-}
-/**
- * Where a marker's label goes, as the start of its baseline: right of the cross,
- * else left of it, else below or above either side; the first spot inside the
- * canvas that covers nothing in `taken` (crosses and labels already placed).
- * With no free spot the first one inside the canvas is used, and when none is
- * inside the label is pushed against the canvas edge. Its rect joins `taken`.
- */
-export function placeLabel(
-  marker: { x: number; y: number },
-  width: number,
-  canvas: { width: number; height: number },
-  taken: Rect[],
-): { x: number; y: number } {
-  const right = marker.x + 5,
-    left = marker.x - 5 - width;
-  // One label's height with its outline, so labels stack without overlapping.
-  const step = LABEL_ASCENT + 3;
-  const spots = [0, step, -step].flatMap((dy) =>
-    [right, left].map((x) => ({ x, y: marker.y + 3 + dy })),
-  );
-  const inside = (s: { x: number; y: number }) =>
-    s.x >= 0 && s.x + width <= canvas.width && s.y - LABEL_ASCENT >= 0 && s.y < canvas.height;
-  const free = (s: { x: number; y: number }) => {
-    const r = labelRect(s.x, s.y, width);
-    return taken.every(
-      (t) => r.left >= t.right || t.left >= r.right || r.top >= t.bottom || t.top >= r.bottom,
-    );
-  };
-  const spot = spots.find((s) => inside(s) && free(s)) ??
-    spots.find(inside) ?? {
-      x: Math.max(0, Math.min(right, canvas.width - width)),
-      y: Math.min(canvas.height - 1, Math.max(LABEL_ASCENT, marker.y + 3)),
-    };
-  taken.push(labelRect(spot.x, spot.y, width));
-  return spot;
-}
-
 /** Mutable frame state belongs to the canvas subscription, never React state. */
 export class FrameRenderer {
   range: TemperatureRange = { minCelsius: 20, maxCelsius: 40 };
   private recorded: { frame: ThermalFrame; options: SnapshotOptions; receivedAt: number } | null =
     null;
-  private photo: { frame: ThermalFrame; options: SnapshotOptions } | null = null;
+  private marks: Overlay | null = null;
   private readouts: HTMLElement | undefined;
   private onAlarm: ((active: boolean) => void) | undefined;
   private alarmGeneration: number | undefined;
@@ -134,6 +93,12 @@ export class FrameRenderer {
   private scale: HTMLCanvasElement;
   private bounds: HTMLElement;
   private warning: HTMLElement;
+  private overlay: HTMLCanvasElement | undefined;
+  /**
+   * `canvas` gets the picture at the image's own resolution. `overlay`, when
+   * given, is a canvas laid over it on screen, where `redrawOverlay` draws the
+   * measurements at screen resolution.
+   */
   constructor(
     canvas: HTMLCanvasElement,
     scale: HTMLCanvasElement,
@@ -141,7 +106,9 @@ export class FrameRenderer {
     warning: HTMLElement,
     readouts?: HTMLElement,
     onAlarm?: (active: boolean) => void,
+    overlay?: HTMLCanvasElement,
   ) {
+    this.overlay = overlay;
     this.readouts = readouts;
     this.onAlarm = onAlarm;
     this.canvas = canvas;
@@ -151,8 +118,8 @@ export class FrameRenderer {
     this.source = document.createElement('canvas');
   }
   draw(input: RawFrame, profile: CameraProfile, mode: VideoMode, settings: ViewSettings) {
-    this.photo = null;
     this.recorded = null;
+    this.marks = null;
     if (settings.alarmGeneration !== this.alarmGeneration) {
       this.alarmState = null;
       this.alarmGeneration = settings.alarmGeneration;
@@ -173,6 +140,7 @@ export class FrameRenderer {
     if (input.kind !== 'thermal' && (!conversion || !mode.layout)) {
       this.warning.textContent = 'No verified conversion for this mode. Readings unavailable.';
       this.canvas.getContext('2d')?.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      this.redrawOverlay();
       this.bounds.textContent = 'Readings unavailable';
       if (this.readouts) this.readouts.textContent = '';
       this.alarmState = null;
@@ -289,37 +257,29 @@ export class FrameRenderer {
     this.source
       .getContext('2d')
       ?.putImageData(new ImageData(rgba, decoded.width, decoded.height), 0, 0);
-    const overlay = this.source.getContext('2d');
-    if (overlay && analysis && result) {
-      overlay.strokeStyle = 'white';
-      overlay.fillStyle = 'white';
-      overlay.lineWidth = 1;
-      for (const object of analysis.objects) {
-        const { from, to, area } = geometry(object, image);
-        overlay.strokeStyle = object.id === analysis.selected ? '#00ff80' : 'white';
-        if (object.kind === 'Area') overlay.strokeRect(area.x, area.y, area.width, area.height);
-        if (object.kind === 'Line') {
-          overlay.beginPath();
-          overlay.moveTo(from.x, from.y);
-          overlay.lineTo(to.x, to.y);
-          overlay.stroke();
-        }
-      }
-      for (const marker of result.markers) {
-        // A marker of the selected object is green, like its shape.
-        overlay.strokeStyle =
-          marker.object !== undefined && marker.object === analysis.selected ? '#00ff80' : 'white';
-        overlay.lineWidth = 1;
-        overlay.beginPath();
-        overlay.moveTo(marker.x - 3, marker.y);
-        overlay.lineTo(marker.x + 3, marker.y);
-        overlay.moveTo(marker.x, marker.y - 3);
-        overlay.lineTo(marker.x, marker.y + 3);
-        overlay.stroke();
-      }
-    }
+    if (analysis && result)
+      this.marks = {
+        image: { width: image.width, height: image.height },
+        orientation: {
+          rotation: settings.rotation,
+          mirrorX: settings.mirrorX,
+          mirrorY: settings.mirrorY,
+        },
+        shapes: analysis.objects
+          .filter((o) => o.kind !== 'Point')
+          .map((o) => ({
+            kind: o.kind as 'Line' | 'Area',
+            ...geometry(o, image),
+            selected: o.id === analysis.selected,
+          })),
+        markers: result.markers.map((m) => ({
+          ...m,
+          // A marker of the selected object is green, like its shape.
+          selected: m.object !== undefined && m.object === analysis.selected,
+        })),
+      };
     this.present(decoded.width, decoded.height, settings);
-    if (result?.markers.length) this.drawLabels(result.markers, image, settings);
+    this.redrawOverlay();
     this.scale.width = 256;
     this.scale.height = 1;
     const values = Float64Array.from(
@@ -345,10 +305,9 @@ export class FrameRenderer {
                 ? input.cameraState
                 : { origin: 'assumed', values: {} },
           };
-    this.photo = {
-      frame: structuredClone(
-        orientPhoto(thermal, settings.rotation, settings.mirrorX, settings.mirrorY),
-      ),
+    this.recorded = {
+      receivedAt: settings.receivedAt ?? thermal.timestamp,
+      frame: structuredClone(thermal),
       options: {
         profile: settings.captureMetadata?.profile ?? {
           id: profile.id,
@@ -371,17 +330,6 @@ export class FrameRenderer {
               ? null
               : { ...settingsFromCamera(thermal.cameraState) },
           unit: analysis?.unit ?? 'C',
-          capturedOverlays: true,
-        },
-      },
-    };
-    this.recorded = {
-      receivedAt: settings.receivedAt ?? thermal.timestamp,
-      frame: structuredClone(thermal),
-      options: {
-        ...this.photo.options,
-        viewState: {
-          ...this.photo.options.viewState,
           rotation: settings.rotation,
           mirrorX: settings.mirrorX,
           mirrorY: settings.mirrorY,
@@ -403,44 +351,12 @@ export class FrameRenderer {
       .getContext('2d')
       ?.putImageData(new ImageData(rgba, input.width, input.height), 0, 0);
     this.present(input.width, input.height, settings);
+    this.redrawOverlay();
     this.warning.textContent = '';
     this.bounds.textContent = 'No temperature data';
     if (this.readouts) this.readouts.textContent = '';
     this.alarmState = null;
     this.onAlarm?.(false);
-  }
-  /**
-   * Writes each marker's temperature on the visible canvas after `present`, so
-   * the text stays upright and readable at any rotation and mirroring; shapes
-   * and crosses on the source canvas turn with the image.
-   */
-  private drawLabels(
-    markers: Marker[],
-    image: { width: number; height: number },
-    orientation: Orientation,
-  ) {
-    const ctx = this.canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.font = '8px sans-serif';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = 'black';
-    ctx.fillStyle = 'white';
-    const at = markers.map((m) => orientedPixel(m, image, orientation));
-    const taken = at.map(crossRect);
-    const labelled = new Set<string>();
-    markers.forEach((marker, i) => {
-      // The same reading twice on one pixel (the frame's max is an area's max) gets one label.
-      const key = `${marker.x},${marker.y},${marker.label}`;
-      if (labelled.has(key)) return;
-      labelled.add(key);
-      const width = Math.ceil(ctx.measureText(marker.label).width);
-      const { x, y } = placeLabel(at[i]!, width, this.canvas, taken);
-      // Outlined in black so it reads on a hot and a cold background alike.
-      ctx.strokeText(marker.label, x, y);
-      ctx.fillText(marker.label, x, y);
-    });
   }
   /** Draws the source canvas onto the visible one, rotated, mirrored and smoothed as set. */
   private present(width: number, height: number, settings: ViewSettings) {
@@ -457,14 +373,139 @@ export class FrameRenderer {
     }
     this.canvas.style.imageRendering = settings.smooth ? 'auto' : 'pixelated';
   }
+  /**
+   * Where the overlay canvas goes, measured from the page: the part of the
+   * picture (the visible canvas's content after `object-fit: contain`) that
+   * its scrolling parent shows, in the parent's content pixels, and where the
+   * whole picture lies on the overlay's bitmap. Kept until `relayoutOverlay`,
+   * or until the picture's size or `devicePixelRatio` changes.
+   */
+  private layout: {
+    picture: string;
+    ratio: number;
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+    placement: { left: number; top: number; scale: number };
+  } | null = null;
+  private measureOverlay(overlay: HTMLCanvasElement, parent: HTMLElement) {
+    const ratio = window.devicePixelRatio || 1;
+    const box = this.canvas.getBoundingClientRect();
+    const outer = parent.getBoundingClientRect();
+    const fit = Math.min(box.width / this.canvas.width, box.height / this.canvas.height);
+    const picture = {
+      left:
+        box.left -
+        outer.left -
+        parent.clientLeft +
+        parent.scrollLeft +
+        (box.width - this.canvas.width * fit) / 2,
+      top:
+        box.top -
+        outer.top -
+        parent.clientTop +
+        parent.scrollTop +
+        (box.height - this.canvas.height * fit) / 2,
+      width: this.canvas.width * fit,
+      height: this.canvas.height * fit,
+    };
+    // Only what the parent shows gets a bitmap: at 200% most of the picture is scrolled away.
+    const left = Math.max(picture.left, parent.scrollLeft),
+      top = Math.max(picture.top, parent.scrollTop);
+    const right = Math.min(picture.left + picture.width, parent.scrollLeft + parent.clientWidth),
+      bottom = Math.min(picture.top + picture.height, parent.scrollTop + parent.clientHeight);
+    const width = Math.max(0, Math.round((right - left) * ratio)),
+      height = Math.max(0, Math.round((bottom - top) * ratio));
+    this.layout = {
+      picture: `${this.canvas.width}x${this.canvas.height}`,
+      ratio,
+      left,
+      top,
+      width,
+      height,
+      placement: {
+        left: (picture.left - left) * ratio,
+        top: (picture.top - top) * ratio,
+        scale: (Number.isFinite(fit) ? fit : 0) * ratio,
+      },
+    };
+    Object.assign(overlay.style, {
+      left: `${left}px`,
+      top: `${top}px`,
+      width: `${width / ratio}px`,
+      height: `${height / ratio}px`,
+    });
+    if (overlay.width !== width) overlay.width = width;
+    if (overlay.height !== height) overlay.height = height;
+  }
+  /**
+   * Measures the overlay's place again and redraws it. Call it when the
+   * picture's box, its parent's scroll position or size, or the screen's
+   * `devicePixelRatio` changes without a new frame.
+   */
+  relayoutOverlay() {
+    this.layout = null;
+    this.redrawOverlay();
+  }
+  /**
+   * Draws the last frame's measurements on the overlay canvas, over the
+   * picture as the page lays it out, at the screen's device pixels; see
+   * `measureOverlay`. Runs after every draw.
+   */
+  redrawOverlay() {
+    const overlay = this.overlay;
+    const parent = overlay?.parentElement;
+    if (!overlay || !parent) return;
+    const ratio = window.devicePixelRatio || 1;
+    if (
+      !this.layout ||
+      this.layout.ratio !== ratio ||
+      this.layout.picture !== `${this.canvas.width}x${this.canvas.height}`
+    )
+      this.measureOverlay(overlay, parent);
+    const layout = this.layout!;
+    if (!layout.width || !layout.height) return;
+    const ctx = overlay.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+    const marks = this.marks;
+    if (!marks || !layout.placement.scale) return;
+    // A label is 12 CSS pixels tall at any zoom.
+    // Labels stay inside the part of the picture on screen, the overlay itself.
+    drawOverlay(ctx, marks, {
+      ...layout.placement,
+      unit: 1.5 * ratio,
+      labels: { left: 0, top: 0, width: layout.width, height: layout.height },
+    });
+  }
+  /**
+   * Draws the last frame on `target` for an export: the picture `factor` times
+   * larger, smoothed or not, and then, if `measurements`, the measurements at
+   * that size, so they stay sharp. At 1× they look as on a picture of the
+   * sensor's size; larger factors scale them with the picture.
+   */
+  exportFrame(target: HTMLCanvasElement, factor: number, smooth: boolean, measurements: boolean) {
+    target.width = this.canvas.width * factor;
+    target.height = this.canvas.height * factor;
+    const ctx = target.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D is unavailable.');
+    ctx.imageSmoothingEnabled = smooth;
+    ctx.drawImage(this.canvas, 0, 0, target.width, target.height);
+    if (measurements && this.marks)
+      drawOverlay(ctx, this.marks, { left: 0, top: 0, scale: factor, unit: factor });
+  }
   recordingFrame() {
     return this.recorded;
   }
-  capturePhoto(): Promise<Uint8Array> {
-    const photo = this.photo;
-    const context = this.canvas.getContext('2d');
-    if (!photo || !context) throw new Error('No rendered thermal frame is available.');
-    const pixels = context.getImageData(0, 0, this.canvas.width, this.canvas.height).data;
-    return exportRenderedPng(photo.frame, pixels, photo.options);
+  /**
+   * The last frame as a one-frame .irvis snapshot: its temperatures as they
+   * came, unrotated, with the display and the measurements in its view state.
+   */
+  captureSnapshot(): Promise<Uint8Array> {
+    const recorded = this.recorded;
+    if (!recorded) throw new Error('No rendered thermal frame is available.');
+    return exportSnapshot(recorded.frame, recorded.options);
   }
 }

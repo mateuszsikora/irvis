@@ -36,9 +36,9 @@ Large appends (including a final index) are split into sequential 4 MiB IPC chun
 
 ## Photos and copies
 
-`createDesktopPhotoLibrary(bridge)` is the desktop `PhotoLibrary`, through the preload's `photoStorage`: `list` maps each file to a photo whose `id` and `name` are the file name and whose `createdAt` is its time, `save` sends the name, bytes and `createdAt`, and `remove(id)` deletes the file. Its record type `DesktopPhoto` has the shape of `SavedPhoto` from `@irvis/ui`, which this package does not depend on.
+`createDesktopPhotoLibrary(bridge)` is the desktop `PhotoLibrary` of photos stored as one-frame `.irvis` files, through the preload's `photoStorage`: `list` maps each file to a photo whose `id` and `name` are the file name and whose `createdAt` is its time, `save` sends the name, bytes and `createdAt`, and `remove(id)` deletes the file. Its record type `DesktopPhoto` has the shape of `SavedPhoto` from `@irvis/ui`, which this package does not depend on.
 
-`desktopSaveAs(bridge)` is the desktop `HostFiles.saveAs`: it calls the preload's `saveAs(name, what)` with `{ kind: 'recordings', name }` for a source of the recording storage (`libraryFiles`), so the main process copies the file, and with the bytes it reads otherwise (a photo, an MP4, a flattened PNG). A cancelled dialog resolves without saving. A preload without `saveAs` rejects with `Saving a copy is unavailable in this desktop app.` `apps/web/src/host-files.test.ts` covers both.
+`desktopSaveAs(bridge)` is the desktop `HostFiles.saveAs`: it calls the preload's `saveAs(name, what)` with `{ kind: 'recordings', name }` for a source of the recording storage (`libraryFiles`), so the main process copies the file, and with the bytes it reads otherwise (a photo, a photo's PNG, an MP4, an annotated PNG). A cancelled dialog resolves without saving. A preload without `saveAs` rejects with `Saving a copy is unavailable in this desktop app.` `apps/web/src/host-files.test.ts` covers both.
 
 ## Live backend integration
 

@@ -20,7 +20,8 @@ vi.mock('../src/RecordingControls.tsx', () => ({
     return null;
   },
 }));
-vi.mock('../src/render.ts', () => ({
+vi.mock('../src/render.ts', async (original) => ({
+  ...(await original<typeof import('../src/render.ts')>()),
   FrameRenderer: class {
     draw = draw;
   },
@@ -45,8 +46,8 @@ const correction = (offsetKelvin: number) => ({
   offsetKelvin,
   reflectedCelsius: 25,
 });
-async function player(offset: number | null) {
-  const view = offset === null ? {} : { correction: correction(offset) };
+async function player(offset: number | null, extra: ViewStateValues = {}) {
+  const view = { ...(offset === null ? {} : { correction: correction(offset) }), ...extra };
   const reader = await IrvisReader.open(
     memoryByteSource(
       await exportSnapshot(frame, { profile, path: 'exact', fps: 1, viewState: view }),
@@ -122,6 +123,33 @@ async function expectOffset(offset: number | null) {
   });
 }
 describe('playback correction', () => {
+  it('shows a recording with its saved orientation and measurements', async () => {
+    setup();
+    fireEvent.click(screen.getByText('Add point'));
+    fireEvent.click(screen.getByText('Add point'));
+    await opened(
+      await player(null, {
+        rotation: 180,
+        analysis: {
+          objects: [{ id: 4, kind: 'Area', x: 0, y: 0, x2: 50, y2: 50 }],
+          tracking: { min: true, max: false, centre: false },
+          selected: null,
+          highlight: false,
+          unit: 'C',
+          correction: null,
+          alarm: false,
+          threshold: 40,
+          isotherm: false,
+        },
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        [...screen.getByLabelText<HTMLSelectElement>('Selected object').options].map((o) => o.text),
+      ).toEqual(['None', 'Area 4']),
+    );
+    expect(screen.getByRole('button', { name: '180°' }).getAttribute('aria-pressed')).toBe('true');
+  });
   it('restores each recording independently and resets manual overrides on reopen', async () => {
     setup();
     const first = await player(2);

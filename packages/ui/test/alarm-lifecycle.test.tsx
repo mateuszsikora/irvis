@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cameraProfiles,
-  exportPng,
+  exportSnapshot,
   type CameraBackend,
   type RawFrame,
   type ThermalFrame,
@@ -14,7 +14,8 @@ const alarmCallback = vi.hoisted(() => ({
   },
 }));
 const draw = vi.hoisted(() => vi.fn());
-vi.mock('../src/render.ts', () => ({
+vi.mock('../src/render.ts', async (original) => ({
+  ...(await original<typeof import('../src/render.ts')>()),
   FrameRenderer: class {
     draw = draw;
     constructor(
@@ -103,15 +104,15 @@ function trigger(listener: (frame: RawFrame) => void) {
   act(() => alarmCallback.current(true));
 }
 async function openPhoto() {
-  const bytes = await exportPng(frame, {
+  const bytes = await exportSnapshot(frame, {
     profile: { id: profile.id, version: profile.version, name: profile.name },
     fps: 1,
     path: 'exact',
   });
   fireEvent.change(screen.getByLabelText('Open thermal photo'), {
-    target: { files: [{ name: 'scene.png', arrayBuffer: () => Promise.resolve(bytes.buffer) }] },
+    target: { files: [{ name: 'scene.irvis', arrayBuffer: () => Promise.resolve(bytes.buffer) }] },
   });
-  await screen.findByText(/scene.png/);
+  await screen.findByText(/scene.irvis/);
 }
 describe('alarm lifecycle', () => {
   it('scopes capture errors to the camera across photo analysis and return to live capture', async () => {
@@ -182,7 +183,7 @@ describe('alarm lifecycle', () => {
     expect(start).toHaveBeenCalledOnce();
     fireEvent.change(screen.getByLabelText('Open thermal photo'), {
       target: {
-        files: [{ name: 'bad.png', arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) }],
+        files: [{ name: 'bad.irvis', arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) }],
       },
     });
     await screen.findByText(/Photo import failed:/);
@@ -222,15 +223,17 @@ describe('alarm lifecycle', () => {
   });
   it('stops photo audio and requires explicit re-enabling while keeping the photo editable', async () => {
     const { start, stop } = setup();
-    const bytes = await exportPng(frame, {
+    const bytes = await exportSnapshot(frame, {
       profile: { id: profile.id, version: profile.version, name: profile.name },
       fps: 1,
       path: 'exact',
     });
     fireEvent.change(screen.getByLabelText('Open thermal photo'), {
-      target: { files: [{ name: 'scene.png', arrayBuffer: () => Promise.resolve(bytes.buffer) }] },
+      target: {
+        files: [{ name: 'scene.irvis', arrayBuffer: () => Promise.resolve(bytes.buffer) }],
+      },
     });
-    await screen.findByText(/scene.png/);
+    await screen.findByText(/scene.irvis/);
     fireEvent.click(screen.getByText('Add point'));
     fireEvent.click(screen.getByLabelText('Enable alarm'));
     act(() => alarmCallback.current(true));

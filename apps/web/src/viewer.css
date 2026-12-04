@@ -1076,7 +1076,8 @@ summary::-webkit-details-marker {
   border: 0;
   background: none;
 }
-.photo-gallery img {
+.photo-gallery .photo-preview {
+  display: block;
   width: 100%;
   max-height: 180px;
   object-fit: contain;

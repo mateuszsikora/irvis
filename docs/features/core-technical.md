@@ -359,13 +359,14 @@ Core's Vitest project allows 60 seconds per test and hook so shared-runner conte
   options except width and height (taken from the frame); threshold defaults
   to 0. Profile, fps and path remain required. Optional `fields` supplies
   the declared frame fields. Writer validation and errors apply.
-- `exportPng(frame, options): Promise<Uint8Array>` calls `celsiusImage`,
-  `renderPalette`, `exportSnapshot` and the internal `encodePng`.
-  `PngOptions` extends snapshot options with palette (default iron),
-  range (default auto), and correction (default `settingsFromCamera`).
-  Auto range falls back to 0–1 °C when no certain finite reading exists.
-  Input-image, correction, palette and range validation errors propagate.
-  PNG is encoded in pure TypeScript with synchronous fflate, without DOM.
+- `encodePng(width, height, rgba): Uint8Array` encodes `rgba` (row-major,
+  4 bytes a pixel) as a plain 8-bit RGBA PNG: colour type 6, non-interlaced,
+  filter 0 on each row, zlib-wrapped DEFLATE in IDAT, and only the IHDR, IDAT
+  and IEND chunks. It holds no temperatures and no metadata, and
+  `IrvisReader.open` rejects it like any file without the .irvis signature.
+  It throws `PNG dimensions must be positive integers.` and
+  `PNG pixels must be width × height × 4 bytes.`. PNG is encoded in pure
+  TypeScript with synchronous fflate, without DOM.
 - `exportCsv(image: CelsiusImage): string` validates with `checkImage` and
   writes `x,y,celsius,uncertain`, one row per pixel in row-major order,
   CRLF separators and a final CRLF, without BOM. Celsius values use
@@ -373,35 +374,19 @@ Core's Vitest project allows 60 seconds per test and hook so shared-runner conte
   non-finite values are empty. Nonzero mask values produce 1, otherwise 0.
   Callers use `celsiusImage` to apply the desired corrections first.
 
-The PNG layout and reader integration are specified in
-[PNG photos](../irvis-format.md#png-photos). Export buffers reside in memory;
-the caller saves the returned bytes or CSV text through its platform backend.
-
-PNG framing failures throw `IrvisError` prefixed with
-`invalid thermal PNG: `. Reasons are `signature is missing`,
-`truncated chunk`, `invalid chunk length`, `invalid chunk type`,
-`CRC mismatch`, `IHDR must be first`, `invalid IHDR`,
-`invalid dimensions`, `duplicate irVs chunk`, `invalid IEND`,
-`IDAT is missing`, `irVs chunk is missing`, `unknown critical chunk`,
-`IEND is missing`, `irVs is not an .irvis file`,
-`snapshot index is missing or damaged`, or
-`expected one frame matching IHDR dimensions`. Embedded codec errors
-propagate as ordinary .irvis errors.
+Export buffers reside in memory; the caller saves the returned bytes or CSV
+text through its platform backend. A photo is a snapshot; a PNG is a picture
+made from one, with no way back to temperatures
+([decision](../decisions/architecture.md#a-photo-is-an-irvis-snapshot-and-measurements-are-drawn-over-the-picture)).
 
 `packages/core/src/export/export.test.ts` covers snapshot metadata and buffer
-reuse, PNG framing/CRCs and inflated RGBA bytes, reopening through
-`IrvisReader`, malformed containers, CSV values and uncertainty, and range
-fallback/validation. It uses synthetic data; external image-editor behaviour
-is not covered.
+reuse, PNG chunks, CRCs and inflated RGBA bytes, the PNG's rejection by
+`IrvisReader`, and CSV values and uncertainty. It uses synthetic data.
 
 ### Kelvin display units
 
 `corrections/units.ts` accepts `K` alongside `C` and `F`. Absolute kelvin values add/subtract 273.15 at the display/input boundary; temperature differences in kelvins are unchanged. `TEMPERATURE_UNITS` lists C, F, K. Internal measurements, alarms and corrections remain in Celsius. The viewer adds narrower validated correction input limits and a 25 °C reflected reset; `DEFAULT_CORRECTION` remains 20 °C. `corrections/units.test.ts` covers absolute and difference conversions.
 
-
-### Rendered thermal photos
-
-`exportRenderedPng(frame, rgba, options)` accepts a caller-rendered RGBA image including overlays. Its dimensions must match the thermal frame; it throws `Rendered photo dimensions must match the thermal frame.` on a byte-count mismatch. It copies pixels and starts the lossless snapshot before yielding, preserving data when callers reuse their buffers. The PNG and private `irVs` format are unchanged. Callers must transform both image and thermal arrays together when rotating or mirroring. `export/export.test.ts` checks visible scanlines, raw round-trip, buffer reuse and validation.
 
 ## Recording player contract
 
