@@ -27,10 +27,12 @@ jobs:
     name: Set the version
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    # Includes the CI run on the version branch.
-    timeout-minutes: 30
+    # Includes up to 30 minutes of waiting for someone to approve CI on the
+    # version pull request, and that CI run.
+    timeout-minutes: 60
     permissions:
-      # actions: starts CI on the version branch and waits for it.
+      # actions: approves the version pull request's CI run, if GitHub lets
+      # GITHUB_TOKEN do that, and waits for it.
       actions: write
       contents: write
       pull-requests: write
@@ -165,22 +167,43 @@ jobs:
             echo "::error::could not open the pull request; is \"Allow GitHub Actions to create and approve pull requests\" on?"
             exit 1
           fi
-          # A pull request opened with GITHUB_TOKEN starts no workflow, but
-          # workflow_dispatch does: CI on the branch reports the checks that
-          # .github/rulesets/main.json requires ("Documentation contract"
-          # checks that the branch changes nothing but the version).
+          # The ruleset counts only the checks of the pull request's own CI
+          # run (event pull_request); checks of a run started by hand do not
+          # count. GitHub holds a run of a pull request opened with
+          # GITHUB_TOKEN until someone approves it (conclusion action_required).
           head=$(git rev-parse HEAD)
-          gh workflow run ci.yml --ref "$branch"
-          run=''
+          latest() {
+            gh run list --workflow ci.yml --event pull_request --commit "$head" --limit 1 \
+              --json databaseId,conclusion --jq '.[0] // empty | "\(.databaseId) \(.conclusion)"'
+          }
+          ci=''
           for attempt in $(seq 1 12); do
-            run=$(gh run list --workflow ci.yml --branch "$branch" --event workflow_dispatch \
-              --commit "$head" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-            if [ -n "$run" ]; then break; fi
+            ci=$(latest)
+            if [ -n "$ci" ]; then break; fi
             sleep 5
           done
-          if [ -z "$run" ]; then
-            echo "::error::CI did not start on $branch; close $url, delete the branch and run again"
+          if [ -z "$ci" ]; then
+            echo "::error::CI did not start on $url; close it, delete the branch $branch and run again"
             exit 1
+          fi
+          run=${ci%% *}
+          if [ "${ci#* }" = action_required ]; then
+            if gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$run/approve" > /dev/null; then
+              echo "approved CI run $run"
+            else
+              echo "::notice::approve the workflows on $url (\"Approve workflows to run\"); this run waits for CI there for up to 30 minutes"
+              echo "Waiting for someone to approve the workflows on $url" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            for attempt in $(seq 1 120); do
+              ci=$(latest)
+              if [ "${ci#* }" != action_required ]; then break; fi
+              if [ "$attempt" = 120 ]; then
+                echo "::error::nobody approved CI on $url within 30 minutes; close it, delete the branch $branch and run again"
+                exit 1
+              fi
+              sleep 15
+            done
+            run=${ci%% *}
           fi
           if ! gh run watch "$run" --exit-status --interval 15 > /dev/null; then
             echo "::error::CI failed on $url ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run); fix main, close the pull request, delete the branch and run again"

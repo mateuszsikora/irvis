@@ -5,10 +5,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  # The Release workflow starts CI on its version branch this way, because
-  # its pull request, opened with GITHUB_TOKEN, starts no workflow. The docs
-  # job then checks that the branch changes only the version.
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,11 +12,15 @@ permissions:
 jobs:
   docs:
     name: Documentation contract
-    # On workflow_dispatch the job passes only a release version branch, so
-    # that starting CI by hand cannot stand in for the contract on a branch.
-    if: github.event_name != 'push'
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    env:
+      # The version pull request of the Release workflow: opened by
+      # GITHUB_TOKEN (a fork cannot use that author) from chore/release-*.
+      # The contract would ask it for a desktop document for the version
+      # field, so the job checks instead that it changes only the version.
+      RELEASE_PR: ${{ github.event.pull_request.user.login == 'github-actions[bot]' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'chore/release-') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -31,12 +31,12 @@ jobs:
         with:
           node-version-file: .nvmrc
       - name: Documentation contract
-        if: github.event_name == 'pull_request'
+        if: env.RELEASE_PR != 'true'
         env:
           BASE_REF: ${{ github.base_ref }}
         run: npm run docs-check -- --base "origin/$BASE_REF"
       - name: Only the release version changed
-        if: github.event_name == 'workflow_dispatch'
+        if: env.RELEASE_PR == 'true'
         run: |
           set -eu
           base=$(git merge-base origin/main HEAD)
@@ -56,7 +56,7 @@ jobs:
               JSON.stringify(files) === JSON.stringify(expected) &&
               expected.every((file) => strip(file, read(base, file)) === strip(file, read("HEAD", file)));
             if (!same) {
-              console.log("::error::run by hand, CI passes the documentation contract only on a branch that changes nothing but the version in apps/desktop/package.json and package-lock.json; open a pull request instead");
+              console.log("::error::a version pull request of the Release workflow changes nothing but the version in apps/desktop/package.json and package-lock.json; close it, delete the branch and run Release again");
               process.exit(1);
             }
             console.log("only the release version changed since " + base);
