@@ -58,6 +58,9 @@ for (const file of [
   join(resources, 'libusb/AUTHORS'),
   join(resources, 'LICENSE.irvis.txt'),
   join(resources, 'NOTICE.irvis.txt'),
+  join(resources, 'THIRD-PARTY-LICENSES.main.md'),
+  // Where electron-updater looks for this package's releases.
+  join(resources, 'app-update.yml'),
   ...(platform === 'darwin' ? [join(resources, 'iokit-request')] : []),
   ...(platform === 'linux' ? [join(resources, '60-irvis.rules')] : []),
 ])

@@ -41,6 +41,17 @@ Each version's packages are attached to its GitHub Release at https://github.com
   rm -r squashfs-root
   ```
 
+## Update irvis
+
+A package checks GitHub for a newer release 10 seconds after it starts and every 6 hours while it runs. When there is one, irvis shows `irvis <version> is available`:
+
+- **Windows (installer), Linux (AppImage or deb):** **Download and install** downloads the new version, with its progress on the taskbar icon, and then offers **Restart now** or **Later**. **Restart now** stops a capture in progress, installs the update and starts irvis again; with **Later**, irvis installs it when you quit. The deb asks for your password while it installs.
+- **macOS and the Windows zip:** **Download** opens the new version in your browser (on macOS the dmg for your Mac, on Windows the release page). Install it as you installed this one; on macOS, drag the new irvis to Applications and replace the old one; macOS blocks its first start again until you choose **Open Anyway** ([Install a package](#install-a-package)). irvis cannot update itself on macOS while its packages are not signed by an Apple developer account.
+
+**Later** asks again at the next check; **Skip this version** stops asking about that version, but not about a newer one. To check at once, choose **Check for Updates…** in the **irvis** menu on macOS or the **Help** menu on Windows and Linux; it also offers a version you skipped. Turn off **Check for Updates Automatically** in the same menu to stop the checks; irvis then contacts GitHub only when you choose **Check for Updates…**. The choice is kept in `updates.json` in the app's data directory ([Where recordings and photos are kept](#where-recordings-and-photos-are-kept)).
+
+Only published, non-prerelease versions are offered. Version 0.1.0 cannot check for updates; install the next version by hand once.
+
 ## Use your own ffmpeg
 
 Set `IRVIS_FFMPEG` to an ffmpeg executable to use it instead of the bundled one, for example when a package was published without ffmpeg because its build failed on that system. Such a package shows `This irvis package has no ffmpeg. Install ffmpeg and start irvis with IRVIS_FFMPEG set to its path.` when it finds none on PATH. Start irvis from a terminal with the variable set:

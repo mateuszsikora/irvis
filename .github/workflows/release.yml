@@ -305,11 +305,14 @@ jobs:
           tag="v$VERSION"
           cd assets
           # Exactly these files are released, whatever else the artifacts hold.
+          # The desktop app reads latest*.yml of the latest published release
+          # to offer an update (docs/features/desktop-technical.md#updates).
           shopt -s nullglob
           files=()
           for pattern in "irvis-$VERSION-mac-arm64.dmg" "irvis-$VERSION-mac-x64.dmg" \
             "irvis-$VERSION-win-x64.exe" "irvis-$VERSION-win-x64.zip" \
             "irvis-$VERSION-linux-x86_64.AppImage" "irvis-$VERSION-linux-amd64.deb" \
+            latest.yml latest-mac.yml latest-linux.yml \
             'ffmpeg-*.tar.xz' build.sh 'usb-*.tgz'; do
             # shellcheck disable=SC2206 # the pattern is meant to expand
             found=($pattern)
