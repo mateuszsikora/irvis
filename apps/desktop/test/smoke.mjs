@@ -142,7 +142,7 @@ try {
   }, copies);
   const filesResult = await page.evaluate(async () => {
     const desktop = window.irvisDesktop;
-    const photo = `irvis-smoke-${crypto.randomUUID()}.png`;
+    const photo = `irvis-smoke-${crypto.randomUUID()}.irvis`;
     await desktop.photoStorage('save', photo, new Uint8Array([5, 6]), 1_000_000_000_000);
     const listed = (await desktop.photoStorage('list')).find((item) => item.name === photo);
     const recording = `smoke-${crypto.randomUUID()}.irvis`;

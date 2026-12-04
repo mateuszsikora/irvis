@@ -1,13 +1,15 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cameraProfiles, exportPng, type CameraBackend, type RawFrame } from '@irvis/core';
+import { cameraProfiles, exportSnapshot, type CameraBackend, type RawFrame } from '@irvis/core';
 import { Viewer, type HostFiles, type PhotoLibrary, type SavedPhoto } from '../src/index.ts';
 const capture = vi.hoisted(() => vi.fn<() => Promise<Uint8Array>>());
 const draw = vi.hoisted(() => vi.fn());
-vi.mock('../src/render.ts', () => ({
+vi.mock('../src/render.ts', async (original) => ({
+  ...(await original<typeof import('../src/render.ts')>()),
   FrameRenderer: class {
     draw = draw;
-    capturePhoto = capture;
+    captureSnapshot = capture;
+    exportFrame = vi.fn();
   },
 }));
 afterEach(() => {
@@ -19,7 +21,8 @@ afterEach(() => {
 const profile = cameraProfiles[0]!;
 async function setup() {
   vi.stubGlobal('URL', { createObjectURL: () => 'blob:photo', revokeObjectURL: vi.fn() });
-  const bytes = await exportPng(
+  // A photo taken turned by 90°, with one point; opening it brings both back.
+  const bytes = await exportSnapshot(
     {
       width: 1,
       height: 1,
@@ -33,6 +36,20 @@ async function setup() {
       profile: { id: profile.id, version: profile.version, name: profile.name },
       fps: 1,
       path: 'exact',
+      viewState: {
+        rotation: 90,
+        analysis: {
+          objects: [{ id: 1, kind: 'Point', x: 0, y: 0, x2: 0, y2: 0 }],
+          tracking: { min: false, max: false, centre: false },
+          selected: null,
+          highlight: false,
+          unit: 'C',
+          correction: null,
+          alarm: false,
+          threshold: 40,
+          isotherm: false,
+        },
+      },
     },
   );
   capture.mockResolvedValue(bytes);
@@ -102,7 +119,7 @@ async function setup() {
   return { library, items, saveAs };
 }
 describe('photo workflow', () => {
-  it('captures into the gallery and opens fresh measurements while preserving original bytes', async () => {
+  it('captures an .irvis into the gallery and opens its measurements, keeping its bytes', async () => {
     const { items, saveAs } = await setup();
     fireEvent.click(screen.getByText('Add point'));
     fireEvent.click(screen.getByText('Capture photo'));
@@ -110,12 +127,17 @@ describe('photo workflow', () => {
     // whole wait on a slow runner (docs/guides/testing.md).
     const analyze = await screen.findByText(/^Analyze irvis-/, { selector: 'button' });
     const original = items[0]!.bytes.slice();
+    expect(items[0]!.name).toMatch(/^irvis-.*\.irvis$/);
     fireEvent.click(analyze);
+    // The photo's point replaces the live one, and its rotation comes back.
     await waitFor(() =>
-      expect(screen.getByLabelText<HTMLSelectElement>('Selected object').options).toHaveLength(1),
+      expect(
+        [...screen.getByLabelText<HTMLSelectElement>('Selected object').options].map((o) => o.text),
+      ).toEqual(['None', 'Point 1']),
     );
+    expect(screen.getByRole('button', { name: '90°' }).getAttribute('aria-pressed')).toBe('true');
     for (const kind of ['point', 'line', 'area']) fireEvent.click(screen.getByText(`Add ${kind}`));
-    expect(screen.getByLabelText<HTMLSelectElement>('Selected object').options).toHaveLength(4);
+    expect(screen.getByLabelText<HTMLSelectElement>('Selected object').options).toHaveLength(5);
     expect(items[0]!.bytes).toEqual(original);
     // Download saves a copy of the original bytes where the user chooses.
     fireEvent.click(screen.getByText(/^Download irvis-/, { selector: 'button' }));
@@ -125,7 +147,23 @@ describe('photo workflow', () => {
     expect(await copy.read(0, await copy.size())).toEqual(original);
     fireEvent.click(screen.getByRole('button', { name: /^Delete irvis-/ }));
     await screen.findByText('No saved photos.');
-    expect(screen.getByLabelText<HTMLSelectElement>('Selected object').options).toHaveLength(4);
+    expect(screen.getByLabelText<HTMLSelectElement>('Selected object').options).toHaveLength(5);
+  });
+  it('returns to the live orientation and measurements on Start after a photo', async () => {
+    await setup();
+    for (let i = 0; i < 2; i++) fireEvent.click(screen.getByText('Add point'));
+    fireEvent.click(screen.getByText('Capture photo'));
+    fireEvent.click(await screen.findByText(/^Analyze irvis-/, { selector: 'button' }));
+    const names = () =>
+      [...screen.getByLabelText<HTMLSelectElement>('Selected object').options].map((o) => o.text);
+    await waitFor(() => expect(names()).toEqual(['None', 'Point 1']));
+    expect(screen.getByRole('button', { name: '90°' }).getAttribute('aria-pressed')).toBe('true');
+    await act(async () => {
+      fireEvent.click(screen.getByText('Start'));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(names()).toEqual(['None', 'Point 1', 'Point 2']));
+    expect(screen.getByRole('button', { name: '0°' }).getAttribute('aria-pressed')).toBe('true');
   });
   it('reports failed saves without claiming success and leaves failed deletions visible', async () => {
     const { library } = await setup();

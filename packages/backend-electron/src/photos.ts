@@ -9,7 +9,7 @@ export interface DesktopPhoto {
 }
 
 /**
- * Photos as PNG files in the app's directory (`userData/photos`), through the
+ * Photos as one-frame .irvis files in the app's directory (`userData/photos`), through the
  * main process. A photo's id is its file name; its time is the file's
  * modification time, which `save` sets to `createdAt`.
  */

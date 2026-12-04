@@ -15,7 +15,7 @@ import { basename, join } from 'node:path';
 /** The names a recording or its microphone sidecar may have. */
 export const RECORDING_NAME = /^[a-zA-Z0-9_.-]+\.(irvis|webm|pcm)$/;
 /** The names a photo may have; the viewer names them by time and a UUID. */
-export const PHOTO_NAME = /^[a-zA-Z0-9_.-]+\.png$/;
+export const PHOTO_NAME = /^[a-zA-Z0-9_.-]+\.irvis$/;
 
 /** All paths stay inside the app-owned directory. One operation per open sink. */
 export function installRecordingStorage(ipcMain, directory, authorize) {
@@ -135,7 +135,7 @@ export function installRecordingStorage(ipcMain, directory, authorize) {
 }
 
 /**
- * Photos as PNG files in the app-owned `directory`: the renderer names a file,
+ * Photos as one-frame .irvis files in the app-owned `directory`: the renderer names a file,
  * never a path. A photo is written to `<name>.tmp` and renamed once complete,
  * so the list never shows part of one; the `.tmp` files a crash left are
  * deleted when the storage is installed. A photo's time is its file's

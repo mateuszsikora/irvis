@@ -1,5 +1,5 @@
 // ByteSink and ByteSource in memory: for tests, and for a one-frame .irvis
-// that goes into a PNG photo instead of a file.
+// snapshot that a photo library keeps as bytes.
 import type { ByteSink, ByteSource } from './bytes.ts';
 
 /** A ByteSink that keeps every appended byte in memory. */

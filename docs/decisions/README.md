@@ -72,14 +72,14 @@ Read this index before deciding anything: it tells you cheaply whether the quest
 | [Planar reconstruction preserves the rounded chroma observation](architecture.md#planar-reconstruction-preserves-the-rounded-chroma-observation) | [architecture.md](architecture.md) | decided (#8) |
 | [Functional test timeouts allow shared runner contention](architecture.md#functional-test-timeouts-allow-shared-runner-contention) | [architecture.md](architecture.md) | decided (#8) |
 | [Browser diagnostics retain native planar bytes and disable brightness hints](architecture.md#browser-diagnostics-retain-native-planar-bytes-and-disable-brightness-hints) | [architecture.md](architecture.md) | decided (#9) |
-| [PNG photos embed a lossless snapshot by default](architecture.md#png-photos-embed-a-lossless-snapshot-by-default) | [architecture.md](architecture.md) | decided (#15) |
+| [PNG photos embed a lossless snapshot by default](architecture.md#png-photos-embed-a-lossless-snapshot-by-default) | [architecture.md](architecture.md) | superseded (#15) |
 | [Recording defaults use twice the static scene noise](architecture.md#recording-defaults-use-twice-the-static-scene-noise) | [architecture.md](architecture.md) | decided (#16) |
 | [Version 1 freezes without motion vectors](architecture.md#version-1-freezes-without-motion-vectors) | [architecture.md](architecture.md) | decided (#16) |
 | [The viewer adapts existing capture APIs and locks an explicit angle](architecture.md#the-viewer-adapts-existing-capture-apis-and-locks-an-explicit-angle) | [architecture.md](architecture.md) | decided (#17) |
 | [Capture ownership follows the current preload session](architecture.md#capture-ownership-follows-the-current-preload-session) | [architecture.md](architecture.md) | decided (#17) |
 | [Brand marks use outlined SVG letters](architecture.md#brand-marks-use-outlined-svg-letters) | [architecture.md](architecture.md) | decided (#17) |
 | [Viewer measurements use image-relative coordinates and explicit host edits](architecture.md#viewer-measurements-use-image-relative-coordinates-and-explicit-host-edits) | [architecture.md](architecture.md) | decided (#18) |
-| [Thermal photo capture uses matching oriented pixels and injected local storage](architecture.md#thermal-photo-capture-uses-matching-oriented-pixels-and-injected-local-storage) | [architecture.md](architecture.md) | decided (#18, #19) |
+| [Thermal photo capture uses matching oriented pixels and injected local storage](architecture.md#thermal-photo-capture-uses-matching-oriented-pixels-and-injected-local-storage) | [architecture.md](architecture.md) | superseded (#18, #19) |
 | [Recording queues drop thermal frames instead of growing](architecture.md#recording-queues-drop-thermal-frames-instead-of-growing) | [architecture.md](architecture.md) | decided (#19) |
 | [Microphone audio uses a versioned sidecar](architecture.md#microphone-audio-uses-a-versioned-sidecar) | [architecture.md](architecture.md) | decided (#19) |
 | [MP4 export uses Mediabunny without modifying its source](architecture.md#mp4-export-uses-mediabunny-without-modifying-its-source) | [architecture.md](architecture.md) | decided (#19) |
@@ -99,3 +99,4 @@ Read this index before deciding anything: it tells you cheaply whether the quest
 | [On Linux a mode's frame rate comes from v4l2-ctl or from the driver](architecture.md#on-linux-a-modes-frame-rate-comes-from-v4l2-ctl-or-from-the-driver) | [architecture.md](architecture.md) | decided (#66) |
 | [Measurements are placed and moved on the image, and their markers show temperatures](architecture.md#measurements-are-placed-and-moved-on-the-image-and-their-markers-show-temperatures) | [architecture.md](architecture.md) | decided (#67) |
 | [The desktop app keeps its library in userData and saves copies through the system's save dialog](architecture.md#the-desktop-app-keeps-its-library-in-userdata-and-saves-copies-through-the-systems-save-dialog) | [architecture.md](architecture.md) | decided |
+| [A photo is an .irvis snapshot, and measurements are drawn over the picture](architecture.md#a-photo-is-an-irvis-snapshot-and-measurements-are-drawn-over-the-picture) | [architecture.md](architecture.md) | decided (#71) |

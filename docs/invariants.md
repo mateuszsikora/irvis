@@ -180,8 +180,7 @@ Invariants 1 to 14 belong to the documentation contract, 15 to 17 to the archite
 
 - **38.** Photo snapshots are lossless by default and preserve frame metadata and uncertainty even if the source reuses its raw buffer.
   - `packages/core/src/export/export.test.ts::photo export::round trips a lossless snapshot with metadata and captures reused buffers`
-- **39.** PNG photo pixels match the selected palette and corrections, and the embedded frame reopens through the ordinary thermal reader.
-  - `packages/core/src/export/export.test.ts::photo export::writes a standard RGBA PNG and opens its embedded frame through IrvisReader`
+- **39.** ~~PNG photo pixels match the selected palette and corrections, and the embedded frame reopens through the ordinary thermal reader.~~ Retired: a PNG holds no frame; a photo is a one-frame `.irvis` file. See invariant 91.
 - **40.** Temperature CSV preserves row-major coordinates, unrounded Celsius readings and uncertainty; non-finite readings are empty.
   - `packages/core/src/export/export.test.ts::photo export::exports row-major Celsius without rounding and marks uncertain or missing readings`
 
@@ -233,12 +232,10 @@ Invariants 1 to 14 belong to the documentation contract, 15 to 17 to the archite
   - `packages/ui/test/alarm-lifecycle.test.tsx::alarm lifecycle::still reports photo rendering errors and silences photo audio`
 
 
-- **56.** Captured overlay pixels and lossless thermal values are copied before asynchronous photo export can observe reused buffers.
-  - `packages/core/src/export/export.test.ts::photo export::preserves supplied overlay pixels and independent lossless temperatures`
-- **57.** Captured raw values and uncertainty follow the displayed mirrors and rotation.
-  - `packages/ui/test/photos.test.ts::photo geometry::transforms thermal pixels and uncertainty with displayed mirrors and rotation`
-- **58.** Gallery analysis starts with fresh editable measurements and leaves original photo bytes unchanged; deletion does not erase active analysis.
-  - `packages/ui/test/photo-workflow.test.tsx::photo workflow::captures into the gallery and opens fresh measurements while preserving original bytes`
+- **56.** ~~Captured overlay pixels and lossless thermal values are copied before asynchronous photo export can observe reused buffers.~~ Retired: a photo stores no rendered pixels; its snapshot copies the thermal buffers (invariant 38).
+- **57.** ~~Captured raw values and uncertainty follow the displayed mirrors and rotation.~~ Retired: a photo keeps its frame unrotated, with the orientation in its view state; see invariant 92.
+- **58.** Gallery analysis restores the photo's orientation and measurements as editable objects and leaves the original photo bytes unchanged; deletion does not erase active analysis.
+  - `packages/ui/test/photo-workflow.test.tsx::photo workflow::captures an .irvis into the gallery and opens its measurements, keeping its bytes`
 - **59.** Failed photo saves do not claim success, and failed deletions keep gallery entries visible.
   - `packages/ui/test/photo-workflow.test.tsx::photo workflow::reports failed saves without claiming success and leaves failed deletions visible`
 
@@ -362,9 +359,9 @@ Invariants 1 to 14 belong to the documentation contract, 15 to 17 to the archite
   - `packages/ui/test/pointer.test.ts::pointer placement::stores percentages that geometry turns back into the same pixel`
   - `packages/ui/test/viewer.test.tsx::measurement controls::adds a point where the image is clicked and drags points and area corners`
   - `packages/ui/test/viewer.test.tsx::measurement controls::keeps a grabbed handle where it was until the pointer really moves`
-- **87.** A desktop photo is a file in `userData/photos` that appears whole or not at all: its bytes are written to `<name>.tmp` and renamed, a failed write leaves no file, the `.tmp` files of a crash are deleted when the storage starts, an existing name is never replaced, and the renderer reaches only PNG file names of that directory.
+- **87.** A desktop photo is a file in `userData/photos` that appears whole or not at all: its bytes are written to `<name>.tmp` and renamed, a failed write leaves no file, the `.tmp` files of a crash are deleted when the storage starts, an existing name is never replaced, and the renderer reaches only `.irvis` file names of that directory.
   - `apps/desktop/test/files.test.js::desktop library files::saves, lists and deletes photos in userData/photos by name, with their time`
-  - `apps/desktop/test/files.test.js::desktop library files::refuses a photo name that is not a PNG file name of the directory`
+  - `apps/desktop/test/files.test.js::desktop library files::refuses a photo name that is not an .irvis file name of the directory`
   - `apps/desktop/test/files.test.js::desktop library files::leaves no part of a photo whose write fails, and removes the parts a crash left at start`
 - **88.** A desktop copy is written only to the path the user chose in the system's save dialog: a file of the library is copied by the main process, other bytes are written as sent, a cancelled dialog writes nothing and is not an error, and only a file of the library can be copied.
   - `apps/desktop/test/files.test.js::desktop library files::saves a copy where the save dialog says: a library file copied, bytes written, nothing when cancelled`
@@ -372,10 +369,17 @@ Invariants 1 to 14 belong to the documentation contract, 15 to 17 to the archite
 - **89.** The viewer saves a copy or an export only through `HostFiles.saveAs`, under the file's name, and only on request: Stop saves no copy and exports no MP4, and a host without a recordings or photo library gets the controls that need it disabled.
   - `packages/ui/test/host-files.test.tsx::host files::saves a copy of a recording and of its sidecar through saveAs, under their names`
   - `packages/ui/test/host-files.test.tsx::host files::exports an MP4 through saveAs, named after its recording`
-  - `packages/ui/test/host-files.test.tsx::host files::saves a photo and a flattened annotated copy through saveAs`
+  - `packages/ui/test/host-files.test.tsx::host files::saves a photo, its PNG and a flattened annotated copy through saveAs`
   - `packages/ui/test/host-files.test.tsx::host files::turns recording, Capture photo and Gallery off when the host has no library for them`
   - `packages/ui/test/host-files.test.tsx::host files::keeps a stopped recording in the library without saving a copy, and offers no automatic export`
 - **90.** A browser without OPFS has no recording storage instead of recordings kept in memory, and a cancelled save picker saves nothing and is not an error.
   - `packages/media/test/files.test.ts::browser files::gives no recording storage without OPFS, rather than recordings kept in memory`
   - `packages/media/test/files.test.ts::browser files::saves nothing and reports nothing when the save picker is cancelled`
   - `apps/web/src/host-files.test.ts::host files::gives the browser no recordings without OPFS and no photos without IndexedDB`
+- **91.** A PNG export is a picture only: IHDR, IDAT and IEND, with no temperatures or metadata, and irvis does not open it as a photo.
+  - `packages/core/src/export/export.test.ts::photo export::writes a plain RGBA PNG with no thermal data or metadata`
+  - `packages/core/src/export/export.test.ts::photo export::opens a PNG as no .irvis file`
+- **92.** Measurements are never part of the viewer's picture: a photo keeps its frame unrotated with orientation and measurements in its view state, and an export draws the measurements only when asked, after enlarging the picture, at the export's size.
+  - `packages/ui/test/render.test.ts::FrameRenderer::holds locked bounds across changing scenes and marks uncertain pixels`
+  - `packages/ui/test/render.test.ts::measurement overlay::draws shapes and crosses at the target size, and labels in overlay units`
+  - `packages/ui/test/render.test.ts::measurement overlay::turns shapes and crosses with the picture`

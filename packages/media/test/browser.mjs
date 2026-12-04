@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { resolve } from 'node:path';
-import { writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 const server = await createServer({
@@ -352,6 +352,19 @@ try {
   await page.getByRole('button', { name: 'Open', exact: true }).waitFor({ state: 'detached' });
   await page.getByRole('button', { name: 'Capture photo', exact: true }).click();
   await page.getByRole('button', { name: /^Analyze irvis-/ }).waitFor();
+  const png = page.waitForEvent('download');
+  await page
+    .getByRole('region', { name: 'Photo gallery' })
+    .getByRole('button', { name: '4×', exact: true })
+    .click();
+  await page.getByRole('button', { name: /^Export PNG of irvis-/ }).click();
+  const pngFile = await png;
+  assert.match(pngFile.suggestedFilename(), /^irvis-.*\.png$/);
+  const pngBytes = readFileSync(await pngFile.path());
+  // A plain picture four times the sensor's size: IHDR only, no irvis data.
+  assert.equal(pngBytes.readUInt32BE(16), 4 * 256);
+  assert.equal(pngBytes.readUInt32BE(20), 4 * 192);
+  assert.equal(pngBytes.includes('irVs'), false);
   await page.getByRole('button', { name: /^Annotate irvis-/ }).click();
   await page.getByLabel('Annotation text (empty to draw)').fill('Test note');
   await page.getByLabel('Annotation canvas').click({ position: { x: 20, y: 20 } });
@@ -362,6 +375,91 @@ try {
   assert.match((await flat).suggestedFilename(), /annotated-flat\.png$/);
   await page.getByRole('button', { name: /^Analyze irvis-/ }).click();
   await page.getByText('Photo analysis', { exact: false }).first().waitFor();
+  // The overlay lies exactly on the visible part of the picture, and a point's
+  // cross is drawn on its pixel, also at 200% and scrolled.
+  await page.getByLabel('Scale', { exact: true }).selectOption('2');
+  await page.locator('.view-stage').evaluate((stage) => {
+    stage.scrollTo(stage.scrollWidth / 3, stage.scrollHeight / 3);
+  });
+  await page.waitForTimeout(200);
+  const stageBox = await page.locator('.view-stage').boundingBox();
+  await page.getByLabel('Thermal image').click({
+    position: await page.getByLabel('Thermal image').evaluate(
+      (image, at) => {
+        const r = image.getBoundingClientRect();
+        return { x: at.x - r.left, y: at.y - r.top };
+      },
+      { x: stageBox.x + stageBox.width / 2, y: stageBox.y + stageBox.height / 2 },
+    ),
+  });
+  await page.waitForTimeout(200);
+  const alignment = await page.evaluate(
+    (at) => {
+      const image = globalThis.document.querySelector('[aria-label="Thermal image"]');
+      const overlay = globalThis.document.querySelector('.measurement-overlay');
+      const stage = image.parentElement;
+      const box = image.getBoundingClientRect();
+      const fit = Math.min(box.width / image.width, box.height / image.height);
+      const picture = {
+        left: box.left + (box.width - image.width * fit) / 2,
+        top: box.top + (box.height - image.height * fit) / 2,
+      };
+      const view = stage.getBoundingClientRect();
+      const shown = {
+        left: Math.max(picture.left, view.left + stage.clientLeft),
+        top: Math.max(picture.top, view.top + stage.clientTop),
+        right: Math.min(
+          picture.left + image.width * fit,
+          view.left + stage.clientLeft + stage.clientWidth,
+        ),
+        bottom: Math.min(
+          picture.top + image.height * fit,
+          view.top + stage.clientTop + stage.clientHeight,
+        ),
+      };
+      const o = overlay.getBoundingClientRect();
+      // The point's pixel, as geometry rounds its stored percentages.
+      const pixel = {
+        x: Math.round((at.x / 100) * (image.width - 1)),
+        y: Math.round((at.y / 100) * (image.height - 1)),
+      };
+      const centre = {
+        x: picture.left + (pixel.x + 0.5) * fit,
+        y: picture.top + (pixel.y + 0.5) * fit,
+      };
+      const ratio = overlay.width / o.width;
+      const alpha = overlay
+        .getContext('2d')
+        .getImageData(
+          Math.floor((centre.x - o.left) * ratio),
+          Math.floor((centre.y - o.top) * ratio),
+          1,
+          1,
+        ).data[3];
+      return {
+        offsets: [
+          o.left - shown.left,
+          o.top - shown.top,
+          o.right - shown.right,
+          o.bottom - shown.bottom,
+        ],
+        fit,
+        alpha,
+      };
+    },
+    {
+      x: Number(await page.getByLabel('x (%)', { exact: true }).inputValue()),
+      y: Number(await page.getByLabel('y (%)', { exact: true }).inputValue()),
+    },
+  );
+  assert.ok(
+    alignment.fit > 2,
+    `200% shows a sensor pixel larger than 2 CSS pixels: ${alignment.fit}`,
+  );
+  for (const offset of alignment.offsets)
+    assert.ok(Math.abs(offset) <= 1, `overlay offset ${alignment.offsets}`);
+  assert.ok(alignment.alpha > 0, "the cross is drawn at the centre of the point's pixel");
+  await page.getByLabel('Scale', { exact: true }).selectOption('1');
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await page.getByText('Demo running', { exact: true }).waitFor();
   await page.getByLabel('Record microphone').uncheck();

@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cameraProfiles,
-  exportPng,
+  exportSnapshot,
   findVideoMode,
   type CameraBackend,
   type VideoMode,
@@ -19,7 +19,8 @@ const alarmCallback = vi.hoisted(() => ({
     void _active;
   },
 }));
-vi.mock('../src/render.ts', () => ({
+vi.mock('../src/render.ts', async (original) => ({
+  ...(await original<typeof import('../src/render.ts')>()),
   FrameRenderer: class {
     draw = draw;
     recordingFrame = recordingFrame;
@@ -518,7 +519,7 @@ describe('measurement controls', () => {
     expect(selector.options).toHaveLength(4);
   });
   it('shows a move cursor only over a handle of an object that still exists', async () => {
-    const bytes = await exportPng(
+    const bytes = await exportSnapshot(
       {
         width: 2,
         height: 2,
@@ -546,9 +547,11 @@ describe('measurement controls', () => {
     );
     // The cursor appears once a frame is shown; a photo shows one.
     fireEvent.change(screen.getByLabelText('Open thermal photo'), {
-      target: { files: [{ name: 'scene.png', arrayBuffer: () => Promise.resolve(bytes.buffer) }] },
+      target: {
+        files: [{ name: 'scene.irvis', arrayBuffer: () => Promise.resolve(bytes.buffer) }],
+      },
     });
-    await screen.findByText(/scene.png/);
+    await screen.findByText(/scene.irvis/);
     const image = screen.getByLabelText('Thermal image');
     image.getBoundingClientRect = () => ({ left: 0, top: 0, width: 512, height: 384 }) as DOMRect;
     expect(image.style.cursor).toBe('crosshair');
@@ -705,8 +708,8 @@ describe('measurement controls', () => {
     act(() => alarmCallback.current(true));
     expect(start).toHaveBeenCalledOnce();
   });
-  it('opens a thermal PNG and adds fresh editable measurements', async () => {
-    const bytes = await exportPng(
+  it('opens a photo without measurements and adds fresh editable ones', async () => {
+    const bytes = await exportSnapshot(
       {
         width: 2,
         height: 2,
@@ -733,9 +736,11 @@ describe('measurement controls', () => {
     );
     fireEvent.click(screen.getByText('Add point'));
     fireEvent.change(screen.getByLabelText('Open thermal photo'), {
-      target: { files: [{ name: 'scene.png', arrayBuffer: () => Promise.resolve(bytes.buffer) }] },
+      target: {
+        files: [{ name: 'scene.irvis', arrayBuffer: () => Promise.resolve(bytes.buffer) }],
+      },
     });
-    await screen.findByText(/scene.png/);
+    await screen.findByText(/scene.irvis/);
     expect(screen.getByLabelText<HTMLSelectElement>('Selected object').options).toHaveLength(1);
     for (const kind of ['point', 'line', 'area']) fireEvent.click(screen.getByText(`Add ${kind}`));
     expect(screen.getByLabelText<HTMLSelectElement>('Selected object').options).toHaveLength(4);

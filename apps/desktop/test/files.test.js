@@ -48,22 +48,22 @@ describe('desktop library files', () => {
     const photos = join(setup(), 'photos');
     const call = handlers((ipc) => installPhotoStorage(ipc, photos, () => {}));
     expect(await call('photo:storage', 'list')).toEqual([]);
-    await call('photo:storage', 'save', 'irvis-a.png', new Uint8Array([1, 2]), 1_000_000_000_000);
+    await call('photo:storage', 'save', 'irvis-a.irvis', new Uint8Array([1, 2]), 1_000_000_000_000);
     const [photo] = await call('photo:storage', 'list');
-    expect(photo.name).toBe('irvis-a.png');
+    expect(photo.name).toBe('irvis-a.irvis');
     expect(photo.createdAt).toBe(1_000_000_000_000);
     expect([...photo.bytes]).toEqual([1, 2]);
     await expect(
-      call('photo:storage', 'save', 'irvis-a.png', new Uint8Array([3]), 1),
-    ).rejects.toThrow('irvis-a.png already exists.');
-    await call('photo:storage', 'remove', 'irvis-a.png');
+      call('photo:storage', 'save', 'irvis-a.irvis', new Uint8Array([3]), 1),
+    ).rejects.toThrow('irvis-a.irvis already exists.');
+    await call('photo:storage', 'remove', 'irvis-a.irvis');
     expect(readdirSync(photos)).toEqual([]);
   });
 
-  it('refuses a photo name that is not a PNG file name of the directory', async () => {
+  it('refuses a photo name that is not an .irvis file name of the directory', async () => {
     const root = setup();
     const call = handlers((ipc) => installPhotoStorage(ipc, join(root, 'photos'), () => {}));
-    for (const name of ['../escape.png', 'photo.irvis', 'a/b.png', undefined])
+    for (const name of ['../escape.irvis', 'photo.png', 'a/b.irvis', undefined])
       await expect(call('photo:storage', 'save', name, new Uint8Array([1]), 1)).rejects.toThrow(
         'Invalid photo name.',
       );
@@ -76,18 +76,18 @@ describe('desktop library files', () => {
   it('leaves no part of a photo whose write fails, and removes the parts a crash left at start', async () => {
     const photos = join(setup(), 'photos');
     mkdirSync(photos);
-    writeFileSync(join(photos, 'irvis-old.png.tmp'), 'cut short');
-    writeFileSync(join(photos, 'irvis-kept.png'), 'whole');
+    writeFileSync(join(photos, 'irvis-old.irvis.tmp'), 'cut short');
+    writeFileSync(join(photos, 'irvis-kept.irvis'), 'whole');
     const call = handlers((ipc) => installPhotoStorage(ipc, photos, () => {}));
     expect((await call('photo:storage', 'list')).map((photo) => photo.name)).toEqual([
-      'irvis-kept.png',
+      'irvis-kept.irvis',
     ]);
-    expect(readdirSync(photos)).toEqual(['irvis-kept.png']);
+    expect(readdirSync(photos)).toEqual(['irvis-kept.irvis']);
     faults.cutWrite = true;
     await expect(
-      call('photo:storage', 'save', 'irvis-b.png', new Uint8Array([1, 2]), 1),
+      call('photo:storage', 'save', 'irvis-b.irvis', new Uint8Array([1, 2]), 1),
     ).rejects.toThrow('ENOSPC');
-    expect(readdirSync(photos)).toEqual(['irvis-kept.png']);
+    expect(readdirSync(photos)).toEqual(['irvis-kept.irvis']);
   });
 
   it('saves a copy where the save dialog says: a library file copied, bytes written, nothing when cancelled', async () => {

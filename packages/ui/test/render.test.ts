@@ -8,14 +8,8 @@ import {
   type ThermalFrame,
 } from '@irvis/core';
 import { initialAnalysis } from '../src/measurements.ts';
-import {
-  CAMERA_CORRECTION_UNKNOWN,
-  FrameRenderer,
-  crossRect,
-  placeLabel,
-  type Rect,
-  type ViewSettings,
-} from '../src/render.ts';
+import { CAMERA_CORRECTION_UNKNOWN, FrameRenderer, type ViewSettings } from '../src/render.ts';
+import { crossRect, drawOverlay, placeLabel, type Overlay, type Rect } from '../src/overlay.ts';
 describe('FrameRenderer', () => {
   it('retains exact raw bytes but excludes out-of-range readings in live and replay', () => {
     const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
@@ -144,7 +138,7 @@ describe('FrameRenderer', () => {
       expect(readouts.textContent).toBe('');
       expect(alarm).toHaveBeenLastCalledWith(false);
       expect(renderer.recordingFrame()).toBeNull();
-      expect(() => renderer.capturePhoto()).toThrow('No rendered thermal frame is available.');
+      expect(() => renderer.captureSnapshot()).toThrow('No rendered thermal frame is available.');
       // The browser's 4:2:0 frame: white, then black, in both rows.
       const row = [235, 128, 235, 128, 16, 128, 16, 128];
       const yuyv = { kind: 'yuyv' as const, width: 4, height: 2, timestamp: 0 };
@@ -468,6 +462,10 @@ describe('FrameRenderer', () => {
       fillText: vi.fn<(text: string, x: number, y: number) => void>(),
       strokeText: vi.fn(),
       setTransform: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      rect: vi.fn(),
+      clearRect: vi.fn(),
       measureText: vi.fn((text: string) => ({ width: text.length * 4.5 })),
     };
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
@@ -570,6 +568,15 @@ describe('FrameRenderer', () => {
       correctedSettings,
     );
     expect(readouts.textContent).toBe('min: 86.0 °F\nmax: 122.0 °F');
+    // The picture carries no measurements; an export adds them only if asked.
+    expect(context.fillText).not.toHaveBeenCalled();
+    const exported = document.createElement('canvas');
+    context.drawImage.mockClear();
+    analysisRenderer.exportFrame(exported, 2, false, false);
+    expect([exported.width, exported.height]).toEqual([2, 6]);
+    expect(context.drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 2, 6);
+    expect(context.fillText).not.toHaveBeenCalled();
+    analysisRenderer.exportFrame(exported, 2, false, true);
     // The overlay labels each marker with its temperature, not its name.
     expect(context.fillText.mock.calls.map(([label]) => label)).toEqual(['86.0 °F', '122.0 °F']);
     expect(alarm).toHaveBeenLastCalledWith(true);
@@ -583,14 +590,21 @@ describe('FrameRenderer', () => {
       { ...correctedSettings, analysis: { ...correctedSettings.analysis!, alarm: false } },
     );
     expect(alarm).toHaveBeenLastCalledWith(false);
-    const photo = await analysisRenderer.capturePhoto();
+    const photo = await analysisRenderer.captureSnapshot();
     const reader = await IrvisReader.open(memoryByteSource(photo));
     const captured = (await reader.readFrame(0)).frame;
-    expect(captured.width).toBe(1);
-    expect(captured.height).toBe(3);
-    expect([...captured.raw]).toEqual([100, 40, 20]);
-    expect([...captured.uncertain!]).toEqual([1, 0, 0]);
-    expect(reader.header.viewState['capturedOverlays']).toBe(true);
+    // The temperatures as they came, with the orientation and measurements beside them.
+    expect(captured.width).toBe(3);
+    expect(captured.height).toBe(1);
+    expect([...captured.raw]).toEqual([20, 40, 100]);
+    expect([...captured.uncertain!]).toEqual([0, 0, 1]);
+    expect(reader.header.viewState).toMatchObject({
+      rotation: 90,
+      mirrorX: true,
+      mirrorY: false,
+      unit: 'F',
+      analysis: { tracking: { min: true, max: true, centre: false } },
+    });
     expect(reader.header.profile.id).toBe('imported');
     expect(reader.header.fps).toBe(12);
     expect(reader.header.path).toBe('reconstructed');
@@ -602,19 +616,106 @@ describe('marker labels', () => {
   it('go right of the cross, then left, below or above, clear of crosses and labels', () => {
     const canvas = { width: 100, height: 50 };
     const taken: Rect[] = [];
-    expect(placeLabel({ x: 40, y: 20 }, 35, canvas, taken)).toEqual({ x: 45, y: 23 });
-    // A marker beside it takes the left side, the next one goes below.
-    expect(placeLabel({ x: 41, y: 21 }, 35, canvas, taken)).toEqual({ x: 1, y: 24 });
-    expect(placeLabel({ x: 40, y: 20 }, 35, canvas, taken)).toEqual({ x: 45, y: 34 });
+    expect(placeLabel({ x: 40.5, y: 20.5 }, 35, canvas, taken)).toEqual({ x: 45, y: 23 });
+    // A marker beside it takes the left side, as far from its cross as the right one
+    // would be; the next one goes below.
+    expect(placeLabel({ x: 41.5, y: 21.5 }, 35, canvas, taken)).toEqual({ x: 2, y: 24 });
+    expect(placeLabel({ x: 40.5, y: 20.5 }, 35, canvas, taken)).toEqual({ x: 45, y: 34 });
     // Another marker's cross on the right sends the label left.
-    expect(placeLabel({ x: 40, y: 20 }, 35, canvas, [crossRect({ x: 52, y: 20 })])).toEqual({
-      x: 0,
-      y: 23,
-    });
+    expect(placeLabel({ x: 40.5, y: 20.5 }, 35, canvas, [crossRect({ x: 52.5, y: 20.5 })])).toEqual(
+      { x: 1, y: 23 },
+    );
     // At the right edge it starts on the left; at the top it goes below.
-    expect(placeLabel({ x: 90, y: 40 }, 35, canvas, [])).toEqual({ x: 50, y: 43 });
-    expect(placeLabel({ x: 0, y: 0 }, 35, canvas, [])).toEqual({ x: 5, y: 14 });
+    expect(placeLabel({ x: 90.5, y: 40.5 }, 35, canvas, [])).toEqual({ x: 51, y: 43 });
+    expect(placeLabel({ x: 0.5, y: 0.5 }, 35, canvas, [])).toEqual({ x: 5, y: 14 });
     // Too small for the label: it is pushed against the edge.
-    expect(placeLabel({ x: 2, y: 2 }, 35, { width: 20, height: 5 }, [])).toEqual({ x: 0, y: 4 });
+    expect(placeLabel({ x: 2.5, y: 2.5 }, 35, { width: 20, height: 5 }, [])).toEqual({
+      x: 0,
+      y: 4,
+    });
+  });
+});
+describe('measurement overlay', () => {
+  function recorder() {
+    const calls: unknown[][] = [];
+    const record =
+      (name: string) =>
+      (...args: unknown[]) => {
+        calls.push([name, ...args]);
+      };
+    const context = {
+      save: record('save'),
+      restore: record('restore'),
+      setTransform: record('setTransform'),
+      beginPath: record('beginPath'),
+      moveTo: record('moveTo'),
+      lineTo: record('lineTo'),
+      rect: record('rect'),
+      stroke: record('stroke'),
+      strokeText: record('strokeText'),
+      fillText: record('fillText'),
+      measureText: (text: string) => ({ width: text.length * 4.5 }),
+    };
+    return { calls, context: context as unknown as CanvasRenderingContext2D };
+  }
+  const overlay: Overlay = {
+    image: { width: 4, height: 2 },
+    orientation: { rotation: 0, mirrorX: false, mirrorY: false },
+    shapes: [
+      {
+        kind: 'Area',
+        from: { x: 1, y: 0 },
+        to: { x: 2, y: 1 },
+        area: { x: 1, y: 0, width: 2, height: 2 },
+        selected: true,
+      },
+    ],
+    markers: [{ x: 3, y: 1, label: '30.0 °C', selected: false }],
+  };
+  it('draws shapes and crosses at the target size, and labels in overlay units', () => {
+    const { calls, context } = recorder();
+    drawOverlay(context, overlay, { left: 10, top: 20, scale: 10, unit: 2 });
+    // The area along its pixels' outer edges, ten target pixels to an image pixel.
+    expect(calls).toContainEqual(['rect', 20, 20, 20, 20]);
+    expect(context.strokeStyle).toBe('black');
+    // The cross at the marker pixel's centre, 3.5 units (7 target pixels) each way.
+    expect(calls).toContainEqual(['moveTo', 38, 35]);
+    expect(calls).toContainEqual(['lineTo', 52, 35]);
+    expect(calls).toContainEqual(['moveTo', 45, 28]);
+    // Labels are placed in units of 2 target pixels from the picture's corner; with no
+    // room right or left of the cross in the 20 × 10 units picture, it is pushed inside.
+    expect(calls).toContainEqual(['setTransform', 2, 0, 0, 2, 10, 20]);
+    expect(calls.filter(([name]) => name === 'fillText')).toEqual([['fillText', '30.0 °C', 0, 9]]);
+  });
+  it('keeps labels inside the given rectangle, such as the part of the picture on screen', () => {
+    const marker = { x: 1, y: 1, label: 'x', selected: false };
+    const labels = (labels?: { left: number; top: number; width: number; height: number }) => {
+      const { calls, context } = recorder();
+      drawOverlay(
+        context,
+        { ...overlay, shapes: [], markers: [marker] },
+        { left: 0, top: 0, scale: 10, unit: 1, ...(labels ? { labels } : {}) },
+      );
+      return calls.filter(([name]) => name === 'fillText');
+    };
+    // Right of the cross in the whole 40 × 20 picture; left of it when only 20 × 20 is shown.
+    expect(labels()).toEqual([['fillText', 'x', 19.5, 17.5]]);
+    expect(labels({ left: 0, top: 0, width: 20, height: 20 })).toEqual([
+      ['fillText', 'x', 5.5, 17.5],
+    ]);
+    // A cross scrolled out of the rectangle gets no label, not one pushed to its edge.
+    expect(labels({ left: 25, top: 0, width: 15, height: 20 })).toEqual([]);
+  });
+  it('turns shapes and crosses with the picture', () => {
+    const { calls, context } = recorder();
+    drawOverlay(
+      context,
+      { ...overlay, orientation: { rotation: 90, mirrorX: false, mirrorY: false } },
+      { left: 0, top: 0, scale: 1, unit: 1 },
+    );
+    // Rotated by 90°, the 4 × 2 image is 2 wide and 4 tall; pixel (3, 1) is now at (0, 3).
+    expect(calls).toContainEqual(['moveTo', -3, 3.5]);
+    expect(calls).toContainEqual(['lineTo', 4, 3.5]);
+    expect(calls).toContainEqual(['rect', 0, 1, 2, 2]);
   });
 });

@@ -7,7 +7,7 @@ import type { ByteSource, RecordingPlayer } from '@irvis/core';
 import { PhotoGallery } from './PhotoGallery.tsx';
 import { photoCorrection } from './photos.ts';
 import { AnalysisControls } from './AnalysisControls.tsx';
-import { initialAnalysis, type Measurement } from './measurements.ts';
+import type { Measurement } from './measurements.ts';
 import {
   DRAG_PIXELS,
   findHandle,
@@ -38,9 +38,10 @@ import {
   type RawFrame,
   type VideoMode,
   type SnapshotOptions,
+  type ViewStateValues,
 } from '@irvis/core';
 import { Icon } from './Icon.tsx';
-import { FrameRenderer, type ViewSettings } from './render.ts';
+import { FrameRenderer, initialSettings, type ViewSettings } from './render.ts';
 
 export interface ViewerProps {
   /** The host's libraries and how it saves a copy for the user. */
@@ -83,18 +84,7 @@ export function Viewer({
   const [lower, setLower] = useState('20');
   const [upper, setUpper] = useState('40');
   const [zoom, setZoom] = useState('1');
-  const [settings, setSettings] = useState<ViewSettings>({
-    palette: 'iron',
-    range: null,
-    locked: false,
-    rotation: 0,
-    mirrorX: false,
-    mirrorY: false,
-    smooth: false,
-    uncertain: false,
-    gain: 'high',
-    analysis: initialAnalysis,
-  });
+  const [settings, setSettings] = useState<ViewSettings>(initialSettings);
   const playbackCorrectionOverride = useRef(false);
   const playbackRef = useRef<RecordingPlayer | null>(null);
   const rendererRef = useRef<FrameRenderer | null>(null);
@@ -142,10 +132,10 @@ export function Viewer({
     setPhotoStatus('');
     setSaveError('');
     try {
-      const bytes = await rendererRef.current.capturePhoto();
+      const bytes = await rendererRef.current.captureSnapshot();
       const createdAt = Date.now();
       const id = crypto.randomUUID();
-      const name = `irvis-${new Date(createdAt).toISOString().replaceAll(':', '-')}-${id.slice(0, 8)}.png`;
+      const name = `irvis-${new Date(createdAt).toISOString().replaceAll(':', '-')}-${id.slice(0, 8)}.irvis`;
       await photoLibrary.save({ id, name, createdAt, bytes });
       setGalleryRevision((value) => value + 1);
       setGalleryOpen(true);
@@ -189,6 +179,36 @@ export function Viewer({
     },
     [],
   );
+  /**
+   * The live view's orientation and measurements while a photo or recording
+   * is open, so that Start brings them back; null while the camera's are shown.
+   */
+  const liveView = useRef<Pick<
+    ViewSettings,
+    'rotation' | 'mirrorX' | 'mirrorY' | 'analysis'
+  > | null>(null);
+  /**
+   * Shows a photo's or recording's saved orientation and measurements (objects,
+   * tracking, highlight, isotherm, threshold, unit and correction), keeping the
+   * live ones for Start. Palette and range stay as set; the alarm is off.
+   */
+  function showSaved(view: ViewStateValues) {
+    const { rotation, mirrorX, mirrorY, analysis } = current.current;
+    liveView.current ??= { rotation, mirrorX, mirrorY, analysis: analysis! };
+    setSettings((s) => {
+      const saved = recordedView(view, {
+        ...s,
+        analysis: { ...s.analysis!, objects: [], selected: null },
+      });
+      return {
+        ...s,
+        rotation: saved.rotation,
+        mirrorX: saved.mirrorX,
+        mirrorY: saved.mirrorY,
+        analysis: saved.analysis!,
+      };
+    });
+  }
   async function openPhoto(file: Pick<File, 'name' | 'arrayBuffer'>) {
     const token = ++photoGeneration.current;
     setPhotoError('');
@@ -214,19 +234,7 @@ export function Viewer({
         generation: generation.current,
         mode: profile.videoModes.find((m) => m.layout)!,
       };
-      setSettings((s) => ({
-        ...s,
-        rotation: 0,
-        mirrorX: false,
-        mirrorY: false,
-        analysis: {
-          ...s.analysis!,
-          objects: [],
-          selected: null,
-          correction: photoCorrection(reader.header.viewState),
-          alarm: false,
-        },
-      }));
+      showSaved(reader.header.viewState);
       setAnalysisRevision((value) => value + 1);
       setPhotoName(file.name);
       setHasFrame(true);
@@ -236,6 +244,7 @@ export function Viewer({
     }
   }
   const canvas = useRef<HTMLCanvasElement>(null),
+    overlay = useRef<HTMLCanvasElement>(null),
     scale = useRef<HTMLCanvasElement>(null);
   const bounds = useRef<HTMLOutputElement>(null),
     warning = useRef<HTMLParagraphElement>(null);
@@ -268,8 +277,31 @@ export function Viewer({
       warning.current,
       readouts.current ?? undefined,
       (active) => setTriggered(active && latest.current?.generation === generation.current),
+      overlay.current ?? undefined,
     );
     rendererRef.current = renderer;
+    // Zoom, window size, scrolling and moving to a screen of another pixel
+    // density change where the overlay goes without a new frame.
+    const relayout = () => renderer.relayoutOverlay();
+    const stage = canvas.current.parentElement;
+    const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(relayout);
+    resized?.observe(canvas.current);
+    if (stage) resized?.observe(stage);
+    stage?.addEventListener('scroll', relayout, { passive: true });
+    let density: MediaQueryList | null = null;
+    const watchDensity = () => {
+      density?.removeEventListener('change', densityChanged);
+      density =
+        typeof matchMedia === 'undefined'
+          ? null
+          : matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+      density?.addEventListener('change', densityChanged);
+    };
+    function densityChanged() {
+      watchDensity();
+      relayout();
+    }
+    watchDensity();
     let previousFrame = latest.current;
     let previousSettings = current.current;
     let request = 0;
@@ -296,6 +328,9 @@ export function Viewer({
     request = requestAnimationFrame(draw);
     return () => {
       rendererRef.current = null;
+      resized?.disconnect();
+      stage?.removeEventListener('scroll', relayout);
+      density?.removeEventListener('change', densityChanged);
       cancelAnimationFrame(request);
     };
   }, [profile]);
@@ -324,6 +359,18 @@ export function Viewer({
     });
   }, [session]);
   async function connect() {
+    // Back to the camera with the orientation and measurements it had before.
+    const live = liveView.current;
+    liveView.current = null;
+    if (live) {
+      // The alarm switch stays as it is.
+      setSettings((s) => ({
+        ...s,
+        ...live,
+        analysis: { ...live.analysis!, alarm: s.analysis!.alarm },
+      }));
+      setAnalysisRevision((value) => value + 1);
+    }
     setCommandSession((value) => value + 1);
     setCameraState(undefined);
     playbackRef.current?.close();
@@ -597,6 +644,19 @@ export function Viewer({
                       }),
                 }}
               />
+              {/* Measurements at screen resolution, over the picture; see FrameRenderer.redrawOverlay. */}
+              <canvas
+                ref={overlay}
+                aria-hidden="true"
+                className="measurement-overlay"
+                style={{
+                  position: 'absolute',
+                  pointerEvents: 'none',
+                  margin: 0,
+                  width: 0,
+                  height: 0,
+                }}
+              />
               {!hasFrame && (
                 <div className="empty-view">
                   <span className="empty-icon">
@@ -773,7 +833,7 @@ export function Viewer({
               <label className="file-button">
                 <input
                   type="file"
-                  accept=".png,.irvis"
+                  accept=".irvis"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (file) void openPhoto(file);
@@ -794,8 +854,7 @@ export function Viewer({
             </div>
             {photoName && (
               <p className="panel-help">
-                {photoName} · New measurements use stored temperatures. Captured overlays are not
-                editable objects.
+                {photoName} · Measurements use the stored temperatures and can be edited.
               </p>
             )}
             {!photoLibrary && (
@@ -809,6 +868,7 @@ export function Viewer({
             {galleryOpen && galleryFilter !== 'videos' && photoLibrary && (
               <PhotoGallery
                 library={photoLibrary}
+                profile={profile}
                 saveAs={files.saveAs}
                 revision={galleryRevision}
                 onOpen={(photo) =>
@@ -829,7 +889,7 @@ export function Viewer({
             live={!!session && hasFrame && !imageView}
             failure={failure}
             frame={() => rendererRef.current?.recordingFrame() ?? null}
-            onExport={async (file, factor, smooth, recorded) => {
+            onExport={async (file, { factor, smooth, recorded, measurements }) => {
               const canvas = document.createElement('canvas');
               const exported = document.createElement('canvas');
               const renderer = new FrameRenderer(
@@ -867,11 +927,7 @@ export function Viewer({
                     profile.videoModes.find((m) => m.layout)!,
                     config,
                   );
-                  exported.width = canvas.width * factor;
-                  exported.height = canvas.height * factor;
-                  const context = exported.getContext('2d')!;
-                  context.imageSmoothingEnabled = smooth;
-                  context.drawImage(canvas, 0, 0, exported.width, exported.height);
+                  renderer.exportFrame(exported, factor, smooth, measurements);
                 },
                 audio,
               );
@@ -897,13 +953,7 @@ export function Viewer({
                 recordedCorrection = signature;
                 setSettings((s) => ({ ...s, analysis: { ...s.analysis!, correction } }));
               });
-              setSettings((s) => ({
-                ...s,
-                rotation: 0,
-                mirrorX: false,
-                mirrorY: false,
-                analysis: { ...s.analysis!, correction, objects: [], selected: null, alarm: false },
-              }));
+              showSaved(player.reader.header.viewState);
               player.frames.subscribe((frame) => {
                 if (playbackRef.current !== player) return;
                 latest.current = {

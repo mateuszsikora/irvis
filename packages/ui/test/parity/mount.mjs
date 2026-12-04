@@ -14,6 +14,8 @@ export function mount(frame) {
       backend: createReplayBackend([frame]),
       device: 'demo',
       modeId: cameraProfiles[0].videoModes.find((mode) => mode.layout).id,
+      // No libraries: the scenario needs neither recordings nor photos.
+      files: { saveAs: () => Promise.resolve() },
     }),
   );
 }

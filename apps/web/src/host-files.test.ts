@@ -27,16 +27,16 @@ describe('host files', () => {
     const { photos } = createHostFiles({ ...base, photoStorage });
     await photos!.save({
       id: 'uuid',
-      name: 'irvis-a.png',
+      name: 'irvis-a.irvis',
       createdAt: 5,
       bytes: new Uint8Array([1]),
     });
-    expect(photoStorage).toHaveBeenCalledWith('save', 'irvis-a.png', new Uint8Array([1]), 5);
+    expect(photoStorage).toHaveBeenCalledWith('save', 'irvis-a.irvis', new Uint8Array([1]), 5);
     // The file name is the photo's id.
     expect(await photos!.list()).toEqual([
-      { id: 'irvis-a.png', name: 'irvis-a.png', createdAt: 5, bytes: new Uint8Array([1]) },
+      { id: 'irvis-a.irvis', name: 'irvis-a.irvis', createdAt: 5, bytes: new Uint8Array([1]) },
     ]);
-    await photos!.remove('irvis-a.png');
+    await photos!.remove('irvis-a.irvis');
     expect(await photos!.list()).toEqual([]);
   });
 

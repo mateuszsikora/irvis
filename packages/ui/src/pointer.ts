@@ -55,11 +55,12 @@ export function imagePixel(
 }
 
 /**
- * Where pixel `pixel` of the unrotated image lands on the presented canvas:
- * the forward transform of `FrameRenderer.present`, the inverse of `imagePixel`.
+ * Where point `point` of the unrotated image (in image pixels, 0 to its width
+ * and height, so a pixel's centre is at +0.5) lands on the presented image:
+ * the forward transform of `FrameRenderer.present`, in presented-image pixels.
  */
-export function orientedPixel(
-  pixel: { x: number; y: number },
+export function orientedPoint(
+  point: { x: number; y: number },
   image: { width: number; height: number },
   orientation: Orientation,
 ): { x: number; y: number } {
@@ -69,15 +70,25 @@ export function orientedPixel(
   const angle = (orientation.rotation * Math.PI) / 180;
   const cos = Math.round(Math.cos(angle)),
     sin = Math.round(Math.sin(angle));
-  // The pixel's centre, mirrored, rotated, then moved to the canvas centre.
-  let dx = pixel.x + 0.5 - image.width / 2,
-    dy = pixel.y + 0.5 - image.height / 2;
+  // Mirrored, rotated, then moved to the presented image's centre.
+  let dx = point.x - image.width / 2,
+    dy = point.y - image.height / 2;
   if (orientation.mirrorX) dx = -dx;
   if (orientation.mirrorY) dy = -dy;
-  return {
-    x: Math.floor(dx * cos - dy * sin + width / 2),
-    y: Math.floor(dx * sin + dy * cos + height / 2),
-  };
+  return { x: dx * cos - dy * sin + width / 2, y: dx * sin + dy * cos + height / 2 };
+}
+
+/**
+ * Where pixel `pixel` of the unrotated image lands on the presented canvas:
+ * the pixel of `orientedPoint` at its centre, the inverse of `imagePixel`.
+ */
+export function orientedPixel(
+  pixel: { x: number; y: number },
+  image: { width: number; height: number },
+  orientation: Orientation,
+): { x: number; y: number } {
+  const at = orientedPoint({ x: pixel.x + 0.5, y: pixel.y + 0.5 }, image, orientation);
+  return { x: Math.floor(at.x), y: Math.floor(at.y) };
 }
 
 /** The percentage that `geometry` turns back into the same pixel. */

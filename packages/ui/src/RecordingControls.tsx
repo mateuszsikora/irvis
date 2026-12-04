@@ -12,6 +12,7 @@ import {
 } from '@irvis/media';
 import type { ByteSource, RecordingPlayer } from '@irvis/core';
 import type { CameraProfile, PlayerViewState, SnapshotOptions, ThermalFrame } from '@irvis/core';
+import { ExportOptionsFields, initialExportOptions, type ExportOptions } from './ExportOptions.tsx';
 
 export interface RecordingControlsProps {
   openRecording?: (source: ByteSource) => Promise<RecordingPlayer>;
@@ -24,12 +25,7 @@ export interface RecordingControlsProps {
   live: boolean;
   failure: string;
   frame: () => { frame: ThermalFrame; options: SnapshotOptions; receivedAt?: number } | null;
-  onExport: (
-    file: RecordingFile,
-    scale: number,
-    smooth: boolean,
-    recorded: boolean,
-  ) => Promise<void>;
+  onExport: (file: RecordingFile, options: ExportOptions & { recorded: boolean }) => Promise<void>;
   onPlayback: (player: RecordingPlayer) => Promise<void>;
 }
 export function RecordingControls({
@@ -49,8 +45,7 @@ export function RecordingControls({
   const startedAt = useRef(0);
   const [selected, setSelected] = useState('');
   const [audioEnabled, setAudioEnabled] = useState(false);
-  const [exportScale, setExportScale] = useState(1);
-  const [smooth, setSmooth] = useState(false);
+  const [exportOptions, setExportOptions] = useState<ExportOptions>(initialExportOptions);
   const [recorded, setRecorded] = useState(true);
   const [threshold, setThreshold] = useState(
     String(profile.conversions[0]?.recordingThreshold ?? 0),
@@ -242,7 +237,7 @@ export function RecordingControls({
     Number(threshold) <= 65535;
   const exportFile = (file: RecordingFile) => {
     setBusy(true);
-    void onExport(file, exportScale, smooth, recorded)
+    void onExport(file, { ...exportOptions, recorded })
       .catch((e) => setError(String(e)))
       .finally(() => setBusy(false));
   };
@@ -399,23 +394,10 @@ export function RecordingControls({
             />
             <span>Recorded appearance</span>
           </label>
-          <label className="switch-label">
-            <input type="checkbox" checked={smooth} onChange={(e) => setSmooth(e.target.checked)} />
-            <span>Smooth export</span>
-          </label>
-          <div className="inline-field">
-            <span id={`${id}-upscale`}>Upscale</span>
-            <div className="segmented" role="group" aria-labelledby={`${id}-upscale`}>
-              {[1, 2, 4].map((n) => (
-                <button key={n} aria-pressed={exportScale === n} onClick={() => setExportScale(n)}>
-                  {n}×
-                </button>
-              ))}
-            </div>
-          </div>
+          <ExportOptionsFields value={exportOptions} onChange={setExportOptions} />
         </div>
         <p className="panel-help">
-          Uses the current palette, range, units and overlays when recorded appearance is off.
+          Uses the current palette, range, units and measurements when recorded appearance is off.
         </p>
       </fieldset>
       <ul className="recording-list" hidden={!showFiles || files.length === 0}>

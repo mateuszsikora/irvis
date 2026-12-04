@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { fileByteSource } from '@irvis/media';
 import type { HostFiles } from './files.ts';
-import type { SavedPhoto } from './photos.ts';
 type Mark = { color: string; size: number; points: { x: number; y: number }[]; text: string };
+/** Drawing and text on an exported PNG, saved as another flattened PNG. */
 export function PhotoAnnotations({
   photo,
   saveAs,
 }: {
-  photo: SavedPhoto;
+  /** The exported PNG and the name of the photo it came from. */
+  photo: { name: string; bytes: Uint8Array };
   /** Saves the flattened PNG where the user chooses. */
   saveAs: HostFiles['saveAs'];
 }) {
@@ -151,7 +152,7 @@ export function PhotoAnnotations({
           canvas.current?.toBlob((blob) => {
             if (blob)
               void saveAs(
-                photo.name.replace(/\.png$/, '-annotated-flat.png'),
+                photo.name.replace(/\.irvis$/, '') + '-annotated-flat.png',
                 fileByteSource(blob),
               ).catch((e) => setError(String(e)));
           }, 'image/png');

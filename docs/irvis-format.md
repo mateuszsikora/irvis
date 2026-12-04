@@ -138,7 +138,7 @@ The payload is a JSON object `{ "timestamp": <ms>, "values": { … } }`: the vie
 | `alarms` | `AlarmSettings`: `{ "highCelsius", "lowCelsius", "hysteresis" }`, a threshold a number or `null` |
 | `isotherms` | a list of `Isotherm`: `{ "kind": "above" \| "below", "celsius", "color": [r, g, b] }` or `{ "kind": "between", "minCelsius", "maxCelsius", "color" }` |
 
-These are the user's settings. What the camera applied itself is in the chunk's `cameraState` (`emissivity`, `reflected-temperature`), and readings are corrected relative to it ([decision](decisions/architecture.md#the-software-correction-works-relative-to-what-the-camera-applied)). Photo exports (#15) use the types from [#12](https://github.com/mateuszsikora/irvis/issues/12): `palette`, a `PaletteId` (`"iron"`, `"white-hot"`, `"black-hot"`, `"rainbow"`, `"red-hot"` or `"cold-blue"`); `range`, `"auto"` or a `TemperatureRange` `{ "minCelsius", "maxCelsius" }`; and `measurements`, whose schema waits for several measurements at once (#18). Photo exports write the resolved numeric range and correction settings as specified in [PNG photos](#png-photos). Version 1 treats view state as an extensible JSON object; unknown application keys are preserved by the container and may be ignored by a UI. Future measurement-setting schemas can add keys without changing the binary layout.
+These are the user's settings. What the camera applied itself is in the chunk's `cameraState` (`emissivity`, `reflected-temperature`), and readings are corrected relative to it ([decision](decisions/architecture.md#the-software-correction-works-relative-to-what-the-camera-applied)). The viewer writes the same header `viewState` into a photo (a one-frame snapshot) and a recording: `palette`, a `PaletteId` (`"iron"`, `"white-hot"`, `"black-hot"`, `"rainbow"`, `"red-hot"` or `"cold-blue"`); `range`, the resolved `{ "minCelsius", "maxCelsius" }`; `correction`, `{ "emissivity", "reflectedCelsius", "offsetKelvin" }` or `null`; `unit`, `"C"`, `"F"` or `"K"`; `rotation` (0, 90, 180 or 270) and `mirrorX`, `mirrorY`; and `analysis`, the viewer's measurements with their objects in percentages of the unrotated image ([UI: technical](features/ui-technical.md#photo-capture-and-gallery)). The frame itself is stored unrotated. Version 1 treats view state as an extensible JSON object; unknown application keys are preserved by the container and may be ignored by a UI. Future measurement-setting schemas can add keys without changing the binary layout.
 
 ## Index and trailer
 
@@ -213,40 +213,9 @@ run on very long captures. `--level <0-9>` also applies to captured series.
 
 | Version | Changes |
 | --- | --- |
-| 1 | First version (#14), frozen in #16 without binary-layout changes; real-frame compatibility fixture added |
+| 1 | First version (#14), frozen in #16 without binary-layout changes; real-frame compatibility fixture added. The PNG photo with a one-frame `.irvis` in a private `irVs` chunk (#15) was dropped: a photo is a one-frame `.irvis` file, and a PNG is a picture without temperatures ([decision](decisions/architecture.md#a-photo-is-an-irvis-snapshot-and-measurements-are-drawn-over-the-picture)) |
 
 ## See also
 
 - [Core: technical](features/core-technical.md#interfaces): the writer, the reader and their errors.
 - [Architecture decisions](decisions/architecture.md#recordings-are-irvis-files-and-mp4-is-an-export)
-
-## PNG photos
-
-Version 1 also defines the private ancillary chunk `irVs`. The payload
-is exactly one complete version-1 .irvis file, including signature, index and
-trailer, with one frame. Its dimensions must equal PNG IHDR dimensions.
-There is exactly one `irVs` chunk, after IHDR and before IEND; the writer
-places it after IDAT. No extra wrapper or compression surrounds the payload.
-
-PNG follows the [W3C PNG specification](https://www.w3.org/TR/png-3/):
-chunk lengths and CRCs are big-endian, and the CRC covers the four type bytes
-and payload. The lowercase i means ancillary, r means private, uppercase V
-is the reserved bit, and lowercase s means safe to copy. Editors may retain
-the original thermal frame while changing the visible image; measurements
-always use that frame, not the PNG pixels.
-
-The writer produces 8-bit RGBA (colour type 6), non-interlaced, filter 0 on
-each row, with zlib-wrapped DEFLATE in IDAT. This differs from the raw
-DEFLATE inside .irvis. Non-finite temperatures render transparent black.
-
-`IrvisReader.open` detects PNG by signature, reads the PNG into memory,
-checks chunk boundaries and CRCs, extracts the snapshot, requires an intact snapshot index, checks its dimensions
-and frame count and decodes the frame before returning the normal reader.
-It rejects missing or duplicate thermal chunks and nested PNG payloads.
-It does not decode or validate the compressed visible image. Ordinary PNGs
-without `irVs` cannot provide thermal readings.
-
-The photo writer stores `palette`, the resolved `range`
-(`minCelsius`, `maxCelsius`), and `emissivity`, `reflectedCelsius`,
-`offsetKelvin` in the embedded header's view state, overriding those keys
-in caller-supplied view settings. These settings describe the visible image.

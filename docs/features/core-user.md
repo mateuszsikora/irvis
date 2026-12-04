@@ -216,15 +216,14 @@ Run `node packages/core/test/benchmark/reconstruction.ts` with Node 26 to print 
 
 ## Export a photo or temperature table
 
-The core API exports a frame as a PNG photo, a one-frame `.irvis` snapshot,
-or a CSV temperature table. These functions are available to app developers;
-this change does not add viewer controls.
+The core API exports a frame as a one-frame `.irvis` snapshot or a CSV
+temperature table, and encodes pixels as a PNG. These functions are
+available to app developers; the viewer uses the snapshot for photos and
+the PNG for its picture exports.
 
-PNG opens as a normal colour image in image viewers and retains the raw
-thermal frame for irvis measurements. The default palette is iron, with an
-automatic range and the camera's existing correction settings. Snapshot data
-are lossless by default, including uncertain-pixel flags. An image editor
-may strip thermal data; keep the original export for measurements.
+A snapshot is lossless by default, including uncertain-pixel flags. A PNG is
+an ordinary colour image with no temperatures and no metadata: keep the
+snapshot for measurements.
 
 CSV lists every pixel with zero-based x and y coordinates, its Celsius
 reading and an uncertainty flag. Missing or non-finite readings have an

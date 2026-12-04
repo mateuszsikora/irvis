@@ -12,7 +12,15 @@ const media = vi.hoisted(() => ({
     Promise.resolve({ append: () => true, stop: () => Promise.resolve() }),
   ),
 }));
-vi.mock('../src/render.ts', () => ({ FrameRenderer: class {} }));
+vi.mock('../src/render.ts', async (original) => ({
+  ...(await original<typeof import('../src/render.ts')>()),
+  FrameRenderer: class {},
+}));
+const snapshot = vi.hoisted(() => ({
+  renderSnapshot: vi.fn(() => Promise.reject(new Error('no preview in tests'))),
+  snapshotPng: vi.fn<() => Promise<Uint8Array>>(),
+}));
+vi.mock('../src/snapshot-image.ts', () => snapshot);
 vi.mock('@irvis/media', async (original) => ({
   ...(await original<typeof import('@irvis/media')>()),
   ...media,
@@ -110,27 +118,48 @@ describe('host files', () => {
     expect([...(await source.read(0, await source.size()))]).toEqual([7, 7]);
   });
 
-  it('saves a photo and a flattened annotated copy through saveAs', async () => {
+  it('saves a photo, its PNG and a flattened annotated copy through saveAs', async () => {
     vi.stubGlobal('URL', { createObjectURL: () => 'blob:photo', revokeObjectURL: () => {} });
     vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (callback) {
       callback(new Blob([new Uint8Array([9])]));
     });
+    snapshot.snapshotPng.mockResolvedValue(new Uint8Array([8, 9]));
     const photos: PhotoLibrary = {
       list: () =>
         Promise.resolve([
-          { id: 'a', name: 'irvis-a.png', createdAt: 1, bytes: new Uint8Array([4, 2]) },
+          { id: 'a', name: 'irvis-a.irvis', createdAt: 1, bytes: new Uint8Array([4, 2]) },
         ]),
       save: () => Promise.resolve(),
       remove: () => Promise.resolve(),
     };
     const save = saveAs();
-    render(<PhotoGallery library={photos} saveAs={save} revision={0} onOpen={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Download irvis-a.png' }));
-    await waitFor(() => expect(save).toHaveBeenCalledWith('irvis-a.png', expect.anything()));
+    render(
+      <PhotoGallery
+        library={photos}
+        profile={profile}
+        saveAs={save}
+        revision={0}
+        onOpen={() => {}}
+      />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Download irvis-a.irvis' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith('irvis-a.irvis', expect.anything()));
     const copy = save.mock.calls[0]![1];
     expect([...(await copy.read(0, await copy.size()))]).toEqual([4, 2]);
-    fireEvent.click(screen.getByRole('button', { name: 'Annotate irvis-a.png' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Export flattened PNG' }));
+    // The PNG export follows its options: 2× without measurements here.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Measurements' }));
+    fireEvent.click(screen.getByRole('button', { name: '2×' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export PNG of irvis-a.irvis' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith('irvis-a.png', expect.anything()));
+    expect(snapshot.snapshotPng).toHaveBeenLastCalledWith(new Uint8Array([4, 2]), profile, {
+      factor: 2,
+      smooth: false,
+      measurements: false,
+    });
+    const png = save.mock.calls[1]![1];
+    expect([...(await png.read(0, await png.size()))]).toEqual([8, 9]);
+    fireEvent.click(screen.getByRole('button', { name: 'Annotate irvis-a.irvis' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Export flattened PNG' }));
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith('irvis-a-annotated-flat.png', expect.anything()),
     );
