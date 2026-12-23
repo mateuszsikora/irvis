@@ -35,7 +35,7 @@ And these functions:
 | `decodeYuyvImage(frame, rows)` | The Y, U and V bytes of some rows of a YUYV frame, such as the camera's own image |
 | `toCelsius(raw, conversion)`, `toCelsiusArray(raw, conversion)` | Degrees Celsius from raw values with a profile's conversion |
 | `correctFrame(frame, settings)` | Corrected readings in °C, with emissivity, reflected temperature and offset ([below](#correct-readings-show-units-raise-alarms-and-paint-isotherms)) |
-| `renderPalette(celsius, range, palette)`, `measureFrame(image)` and the other measurements | An RGBA image in one of six palettes, and min, max, point, line, area and histogram readings ([below](#render-a-palette-and-measure)) |
+| `renderPalette(celsius, range, palette)`, `measureFrame(image)` and the other measurements | An RGBA image in one of eleven palettes, and min, max, point, line, area and histogram readings ([below](#render-a-palette-and-measure)) |
 
 ```ts
 const mode = profile.videoModes[0];
@@ -155,7 +155,7 @@ const box = measureArea(image, { x: 100, y: 70, width: 56, height: 52 }); // box
 const bins = histogram(image, range, 64); // bins.counts: 64 counts from range.minCelsius to maxCelsius
 ```
 
-- **Palettes:** `iron`, `white-hot`, `black-hot`, `rainbow`, `red-hot` and `cold-blue` (`PALETTE_IDS`; names for the UI in `PALETTES`), each 256 colours from cold to hot.
+- **Palettes:** `iron`, `white-hot`, `black-hot`, `rainbow`, `red-hot`, `cold-blue`, `inferno`, `magma`, `plasma`, `viridis` and `turbo` (`PALETTE_IDS`; names for the UI in `PALETTES`), each 256 colours from cold to hot. `inferno`, `magma`, `plasma` and `viridis` get evenly brighter with temperature, so equal temperature steps look equal, also in greyscale and with colour blindness. `turbo` separates more colours than those four but is brightest in the middle, so it does not survive a greyscale print.
 - **Range:** the readings from `minCelsius` to `maxCelsius` are split into 256 equal steps; the bottom gets the first colour, the top the last, and readings outside the range get the first or last colour. `autoRange` spans the coldest to the hottest pixel of the frame; a frame where every pixel reads the same gets 1 K around that reading. A manual range needs `minCelsius` below `maxCelsius`.
 - **Pixels without a temperature** (NaN, such as a dead pixel at raw 0, and ±Infinity in an image you build yourself) are transparent in the image. Uncertain pixels are coloured by their value; mark them with the overlay.
 - **Uncertain pixels and pixels without a temperature count in no measurement:** min and max never land on them, a point, line or area averages only the others (`counted` says how many), and the histogram lists them as `skipped`. When nothing counts, `mean` is NaN and `min` and `max` are `null`. A line profile still holds every sample, with `profile.uncertain` marking the uncertain ones.

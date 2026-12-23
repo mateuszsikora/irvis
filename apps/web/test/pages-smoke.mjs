@@ -24,6 +24,7 @@ const types = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.md': 'text/markdown; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
 };
 
 function serve(root, base) {
@@ -90,6 +91,17 @@ try {
   await page.locator('h1').waitFor();
   assert.equal((await page.locator('h1').textContent()).trim(), 'irvis');
   assert.equal(await page.evaluate(() => globalThis.isSecureContext), true, 'not a secure context');
+
+  // The licences of what the bundle contains, which nothing on the page loads.
+  for (const [name, text] of [
+    ['NOTICE.txt', 'Copyright 2019 Google LLC'],
+    ['LICENSE-Apache-2.0.txt', 'Apache License'],
+    ['THIRD-PARTY-LICENSES.md', 'react'],
+  ]) {
+    const response = await page.request.get(new URL(name, site).href);
+    assert.equal(response.status(), 200, `${name}: HTTP ${response.status()}`);
+    assert.ok((await response.text()).includes(text), `${name} does not contain "${text}"`);
+  }
 
   // Recording storage: OPFS, written by the storage module Worker, and listed
   // again after the recording stops.

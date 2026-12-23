@@ -20,7 +20,7 @@ carry those bundled into the main process (electron-updater and its
 dependencies, fflate) in resources/THIRD-PARTY-LICENSES.main.md; node-usb and
 its runtime dependencies keep theirs in app.asar; Electron and Chromium ship
 theirs as LICENSE.electron.txt and LICENSES.chromium.html in the desktop
-packages.
+packages. The web build also carries this file, as NOTICE.txt.
 
 LeoDJ/P2Pro-Viewer (https://github.com/LeoDJ/P2Pro-Viewer)
 Copyright (c) 2023 LeoDJ
@@ -44,6 +44,26 @@ Licence: none stated in the repository; only facts were taken, no code
 Used in: packages/core/src/cameras/infiray-p2pro/
 What: the raw value in 1/64 K (raw / 64 in kelvin), the 256x192 mode
   without temperature data, and the USB IDs.
+
+BIDS/colormap (https://github.com/BIDS/colormap)
+Copyright: waived by Nathaniel J. Smith, Stefan van der Walt and (Viridis)
+  Eric Firing
+Licence: CC0-1.0
+Used in: packages/core/src/analysis/palettes.ts,
+  packages/core/test/published-palettes.ts
+What: the colours of the Inferno, Magma, Plasma and Viridis palettes, from
+  colormaps.py (revision bc549477db0c12b54a5928087552ad2cf274980f): reduced
+  to colour stops in palettes.ts, the full tables in the test data.
+
+Turbo colormap (https://gist.github.com/mikhailov-work/ee72ba4191942acecc03fe6da94fc73f)
+Copyright 2019 Google LLC (author: Anton Mikhailov)
+Licence: Apache-2.0; its text is apps/web/licenses/Apache-2.0.txt, and
+  LICENSE-Apache-2.0.txt next to index.html in the web build
+Used in: packages/core/src/analysis/palettes.ts,
+  packages/core/test/published-palettes.ts
+What: the colours of the Turbo palette, from turbo_colormap.py (revision
+  dccf2856de98e3c60c7f0ac8acf3c33d9726dfb8): changed by reducing them to
+  colour stops in palettes.ts, the full table in the test data.
 
 FFmpeg (https://ffmpeg.org)
 Copyright (c) 2000-2026 the FFmpeg developers

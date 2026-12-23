@@ -123,6 +123,22 @@ async function expectOffset(offset: number | null) {
   });
 }
 describe('playback correction', () => {
+  it('opens a recording in the palette already selected, whether its own is known or not', async () => {
+    setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Magma' }));
+    const magma = screen.getByRole('button', { name: 'Magma' });
+    for (const [palette, rotation] of [
+      ['sepia', 90],
+      ['viridis', 180],
+    ] as const) {
+      await opened(await player(null, { palette, rotation }));
+      // The rotation shows that this file's view state was applied.
+      await waitFor(() => {
+        expect(draw.mock.lastCall?.[3]).toMatchObject({ palette: 'magma', rotation });
+      });
+      expect(magma.getAttribute('aria-pressed')).toBe('true');
+    }
+  });
   it('shows a recording with its saved orientation and measurements', async () => {
     setup();
     fireEvent.click(screen.getByText('Add point'));

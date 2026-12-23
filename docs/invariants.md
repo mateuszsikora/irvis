@@ -146,9 +146,10 @@ Invariants 1 to 14 belong to the documentation contract, 15 to 17 to the archite
   - `packages/core/src/analysis/measurements.test.ts::measureArea::skips uncertain pixels and pixels without a temperature`
   - `packages/core/src/analysis/measurements.test.ts::histogram::counts readings outside the range apart and skips uncertain ones`
   - `packages/core/src/analysis/render.test.ts::autoRange::spans the counted pixels only`
-- **30.** A palette range maps its bottom reading to entry 0, its top reading to entry 255 and finite readings outside it to the nearer end, a reading that is not finite to no entry; the six palette tables are built with the same bytes every time.
+- **30.** A palette range maps its bottom reading to entry 0, its top reading to entry 255 and finite readings outside it to the nearer end, a reading that is not finite to no entry; the eleven palette tables are built with the same bytes every time, and those of Inferno, Magma, Plasma, Viridis and Turbo differ from the published tables by at most 1 level per channel in every entry.
   - `packages/core/src/analysis/render.test.ts::paletteIndex::maps the range onto 256 entries and clamps outside it`
   - `packages/core/src/analysis/palettes.test.ts::palettes::are built with the same bytes every time`
+  - `packages/core/src/analysis/palettes.test.ts::palettes::match the published colour maps within one level in every entry`
 
 - **31.** P2 Pro gain selection sends the command and continuation in order, with the selector and value big-endian, before checking completion. TPD reads decode the two-byte reply big-endian and reject short replies.
   - `tools/capture-cli/src/usb-protocol.test.ts::USB protocol::encodes gain as two ordered vendor transfers before polling completion`
@@ -194,7 +195,7 @@ Invariants 1 to 14 belong to the documentation contract, 15 to 17 to the archite
   - `packages/core/src/cameras/validate.test.ts::validateProfile::rejects recording thresholds outside the codec range`
 
 - **43.** Viewer manual colour bounds must be finite and ordered; invalid edits cannot be applied.
-  - `packages/ui/test/viewer.test.tsx::Viewer::offers six palettes and rejects reversed manual bounds`
+  - `packages/ui/test/viewer.test.tsx::Viewer::offers eleven palettes in order and rejects reversed manual bounds`
 - **44.** Scale lock holds colour bounds across scene changes, and uncertain pixels do not determine automatic bounds.
   - `packages/ui/test/render.test.ts::FrameRenderer::holds locked bounds across changing scenes and marks uncertain pixels`
 

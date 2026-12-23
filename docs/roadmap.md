@@ -29,7 +29,7 @@ The [Android functional audit](findings/android-app.md) records tests on the own
 | Feature | Kind | Browser | Desktop |
 | --- | --- | --- | --- |
 | Live view, scaling, smoothing, rotation, mirroring | software | yes | yes |
-| Palettes: Iron, White Hot, Black Hot, Rainbow, Red Hot, Cold Blue | software | yes | yes |
+| Palettes: Iron, White Hot, Black Hot, Rainbow, Red Hot, Cold Blue, Inferno, Magma, Plasma, Viridis, Turbo | software | yes | yes |
 | Automatic or manual palette range, scale lock, scale bar | software | yes | yes |
 | Min, max and centre tracking with markers | software | yes | yes |
 | Measurement: point, line, area (three of each in the vendor app), editing, deletion and reset | software | yes | yes |
