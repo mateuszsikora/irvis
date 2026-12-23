@@ -46,6 +46,7 @@ Read this index before deciding anything: it tells you cheaply whether the quest
 | [The software correction works relative to what the camera applied](architecture.md#the-software-correction-works-relative-to-what-the-camera-applied) | [architecture.md](architecture.md) | decided (#13) |
 | [Alarms and isotherms skip uncertain pixels](architecture.md#alarms-and-isotherms-skip-uncertain-pixels) | [architecture.md](architecture.md) | decided (#13) |
 | [Palettes are 256-colour ramps defined by stops](architecture.md#palettes-are-256-colour-ramps-defined-by-stops) | [architecture.md](architecture.md) | decided (#12) |
+| [Published colour maps are added as stops within one level](architecture.md#published-colour-maps-are-added-as-stops-within-one-level) | [architecture.md](architecture.md) | decided (#78) |
 | [The UI is written in React](architecture.md#the-ui-is-written-in-react) | [architecture.md](architecture.md) | decided (#3) |
 | [The UI uses simple English only](architecture.md#the-ui-uses-simple-english-only) | [architecture.md](architecture.md) | decided (#17) |
 | [Workspace packages are consumed as TypeScript source](architecture.md#workspace-packages-are-consumed-as-typescript-source) | [architecture.md](architecture.md) | decided (#5) |

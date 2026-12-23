@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PUBLISHED_PALETTES } from '../../test/published-palettes.ts';
 import {
   buildLut,
   findPalette,
@@ -9,6 +10,17 @@ import {
   type PaletteStop,
 } from './palettes.ts';
 
+/** The palettes made of irvis's own stops, before the published colour maps. */
+const OWN_IDS = ['iron', 'white-hot', 'black-hot', 'rainbow', 'red-hot', 'cold-blue'] as const;
+const PUBLISHED_IDS = ['inferno', 'magma', 'plasma', 'viridis', 'turbo'] as const;
+
+/** FNV-1a over the bytes of the tables, one after the other. */
+function hash(...luts: Uint8Array[]): string {
+  let value = 0x811c9dc5;
+  for (const lut of luts) for (const byte of lut) value = Math.imul(value ^ byte, 0x01000193) >>> 0;
+  return value.toString(16);
+}
+
 function luminance(lut: Uint8Array, i: number): number {
   return (
     0.2126 * (lut[i * 3] ?? 0) + 0.7152 * (lut[i * 3 + 1] ?? 0) + 0.0722 * (lut[i * 3 + 2] ?? 0)
@@ -16,15 +28,8 @@ function luminance(lut: Uint8Array, i: number): number {
 }
 
 describe('palettes', () => {
-  it('are the six of the feature list, each with 256 colours', () => {
-    expect(PALETTE_IDS).toEqual([
-      'iron',
-      'white-hot',
-      'black-hot',
-      'rainbow',
-      'red-hot',
-      'cold-blue',
-    ]);
+  it('are the eleven of the feature list, each with 256 colours', () => {
+    expect(PALETTE_IDS).toEqual([...OWN_IDS, ...PUBLISHED_IDS]);
     expect(PALETTES.map((p) => p.name)).toEqual([
       'Iron',
       'White Hot',
@@ -32,6 +37,11 @@ describe('palettes', () => {
       'Rainbow',
       'Red Hot',
       'Cold Blue',
+      'Inferno',
+      'Magma',
+      'Plasma',
+      'Viridis',
+      'Turbo',
     ]);
     for (const id of PALETTE_IDS) {
       expect(paletteLut(id)).toHaveLength(768);
@@ -65,25 +75,46 @@ describe('palettes', () => {
     }
   });
 
-  it('get brighter towards hot, except black hot and rainbow', () => {
+  it('get brighter towards hot, except black hot, rainbow and turbo', () => {
     for (const id of ['iron', 'white-hot', 'red-hot', 'cold-blue'] as const) {
       const lut = paletteLut(id);
       for (let i = 1; i < 256; i++)
         expect(luminance(lut, i)).toBeGreaterThanOrEqual(luminance(lut, i - 1));
+    }
+    // Rounded to 8 bits, the published maps dip by less than one level here and there.
+    for (const id of ['inferno', 'magma', 'plasma', 'viridis'] as const) {
+      const lut = paletteLut(id);
+      for (let i = 1; i < 256; i++)
+        expect(luminance(lut, i)).toBeGreaterThan(luminance(lut, i - 1) - 1);
     }
     const black = paletteLut('black-hot');
     for (let i = 1; i < 256; i++) expect(luminance(black, i)).toBeLessThan(luminance(black, i - 1));
   });
 
   it('are built with the same bytes every time', () => {
-    // A hash of all six tables: a change to a stop or to the interpolation
-    // changes it, so the parity test (#21) never meets an unexpected colour.
-    let hash = 0x811c9dc5;
-    for (const id of PALETTE_IDS) {
-      for (const byte of paletteLut(id)) hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
-    }
-    expect(hash.toString(16)).toBe('7c4558a4');
+    // Hashes of the tables: a change to a stop or to the interpolation changes
+    // them, so the parity test (#21) never meets an unexpected colour. The first
+    // is the hash of the six tables from before the published colour maps (#78).
+    expect(hash(...OWN_IDS.map(paletteLut))).toBe('7c4558a4');
+    expect(hash(...PUBLISHED_IDS.map(paletteLut))).toBe('e0f336ec');
+    for (const { id, stops } of PALETTES) expect(buildLut(stops)).toEqual(paletteLut(id));
     expect(Array.from(paletteLut('iron').subarray(64 * 3, 64 * 3 + 3))).toEqual([80, 0, 136]);
+  });
+
+  it('match the published colour maps within one level in every entry', () => {
+    for (const id of PUBLISHED_IDS) {
+      const lut = paletteLut(id);
+      const published = PUBLISHED_PALETTES[id];
+      expect(published).toHaveLength(768);
+      // Against the unrounded value, so it holds however the published table is
+      // turned into bytes, by rounding or by cutting off.
+      const off = published.flatMap((value, k) =>
+        Math.abs((lut[k] ?? NaN) - value * 255) <= 1
+          ? []
+          : [`${id} entry ${Math.floor(k / 3)} channel ${k % 3}: ${lut[k]} for ${value * 255}`],
+      );
+      expect(off).toEqual([]);
+    }
   });
 
   it('return a copy that does not change the palette', () => {

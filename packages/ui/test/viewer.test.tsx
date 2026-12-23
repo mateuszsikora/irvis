@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cameraProfiles,
@@ -54,7 +54,7 @@ function backend(): CameraBackend {
   };
 }
 describe('Viewer', () => {
-  it('offers six palettes and rejects reversed manual bounds', () => {
+  it('offers eleven palettes in order and rejects reversed manual bounds', () => {
     render(
       <Viewer
         files={{ saveAs: () => Promise.resolve() }}
@@ -64,9 +64,34 @@ describe('Viewer', () => {
         backend={backend()}
       />,
     );
-    expect(screen.getByRole('group', { name: 'Palette' }).querySelectorAll('button')).toHaveLength(
-      6,
-    );
+    const names = [
+      'Iron',
+      'White Hot',
+      'Black Hot',
+      'Rainbow',
+      'Red Hot',
+      'Cold Blue',
+      'Inferno',
+      'Magma',
+      'Plasma',
+      'Viridis',
+      'Turbo',
+    ];
+    const palettes = within(screen.getByRole('group', { name: 'Palette' }));
+    const choices = palettes.getAllByRole<HTMLButtonElement>('button');
+    expect(choices).toHaveLength(names.length);
+    const pressed = () => choices.map((choice) => choice.getAttribute('aria-pressed') === 'true');
+    expect(pressed()).toEqual(names.map((name) => name === 'Iron'));
+    names.forEach((name, i) => {
+      const choice = palettes.getByRole<HTMLButtonElement>('button', { name });
+      expect(choice).toBe(choices[i]);
+      // A native button in the tab order: Enter and Space press it.
+      expect(choice.tabIndex).toBe(0);
+      choice.focus();
+      expect(document.activeElement).toBe(choice);
+      fireEvent.click(choice);
+      expect(pressed()).toEqual(names.map((other) => other === name));
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Manual' }));
     fireEvent.change(screen.getByLabelText('Lower bound (°C)'), { target: { value: '50' } });
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Apply bounds' }).disabled).toBe(

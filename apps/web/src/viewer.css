@@ -730,6 +730,11 @@ summary::-webkit-details-marker {
     padding: 9px;
   }
 }
+@media (max-width: 480px) {
+  .palette-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before {

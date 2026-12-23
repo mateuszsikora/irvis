@@ -54,6 +54,8 @@ for (const file of [
   ...(withoutFfmpeg ? [] : bundled),
   join(resources, 'web/index.html'),
   join(resources, 'web/THIRD-PARTY-LICENSES.md'),
+  join(resources, 'web/NOTICE.txt'),
+  join(resources, 'web/LICENSE-Apache-2.0.txt'),
   join(resources, 'libusb/COPYING'),
   join(resources, 'libusb/AUTHORS'),
   join(resources, 'LICENSE.irvis.txt'),
