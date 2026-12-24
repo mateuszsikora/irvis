@@ -13,6 +13,12 @@ export interface PlayerViewState {
   readonly paused: boolean;
   /** Playback speed; 1 is real time. */
   readonly rate: number;
+  /**
+   * How many times playback moved to another time instead of running on:
+   * every `seek`, and `play` from the end. A frame delivered after a move
+   * comes with the new count already in `viewState`.
+   */
+  readonly jumps: number;
 }
 
 /** Playback controls of a recording, next to the CameraBackend that delivers its frames. */

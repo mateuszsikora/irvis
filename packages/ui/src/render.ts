@@ -20,7 +20,17 @@ import {
   evaluateAlarms,
   paintIsotherms,
   formatTemperature,
+  formatTemperatureDifference,
+  certainReadings,
+  differenceFrom,
+  differenceLimit,
+  differenceRange,
+  isothermMask,
+  raisePeaks,
   type AlarmState,
+  type CelsiusImage,
+  type Conversion,
+  type Isotherm,
   decodeYuyvRaw,
   reconstructPlanar,
   renderPalette,
@@ -50,6 +60,62 @@ export interface ViewSettings {
   captureMetadata?: Pick<SnapshotOptions, 'profile' | 'fps' | 'path'>;
   /** Identity of the frame source; a new source starts without alarm hysteresis. */
   alarmGeneration?: number;
+}
+
+/**
+ * What the colours of the live picture mean: each pixel's temperature, its
+ * change since a reference frame, or its highest temperature so far.
+ */
+export type ColourMode = 'temperature' | 'difference' | 'peak';
+
+/**
+ * Passed to `draw` beside `ViewSettings`, never as a part of them: photos,
+ * recordings and exports copy the settings, and they are always Temperature.
+ */
+export interface Colours {
+  mode: ColourMode;
+  /**
+   * Another value starts the reference or the peaks again from the frame being
+   * drawn. It has to change with the frame source: `alarmGeneration` does not
+   * tell one, because Stop raises it too.
+   */
+  start: string;
+}
+
+const TEMPERATURE: Colours = { mode: 'temperature', start: '' };
+
+/** Shown when Difference has nothing to colour although the frame has readings. */
+export const NO_DIFFERENCE =
+  'No pixel has a certain reading both now and in the reference frame. Take a new reference.';
+
+/**
+ * Values in a camera state that say nothing about its readings: the desktop's
+ * command counter, the camera's own palette, and its internal temperature,
+ * which is read about once a second.
+ */
+const NOT_READINGS = new Set(['command-generation', 'usb-pseudo_color', 'usb-cur_vtemp']);
+
+/** A JSON text that changes when the readings of an unchanged scene could change. */
+function readingsKey(
+  source: { profile: CameraProfile; mode: VideoMode },
+  image: { width: number; height: number },
+  gain: string | undefined,
+  state: CameraStateSnapshot | undefined,
+  analysis: AnalysisSettings | undefined,
+): string {
+  const host = analysis?.correction;
+  return JSON.stringify([
+    source.profile.id,
+    source.profile.version,
+    source.mode.id,
+    image.width,
+    image.height,
+    gain,
+    Object.entries(state?.values ?? {})
+      .filter(([id]) => !NOT_READINGS.has(id))
+      .sort(([a], [b]) => (a < b ? -1 : 1)),
+    host ? [host.emissivity, host.reflectedCelsius, host.offsetKelvin] : null,
+  ]);
 }
 
 /** The viewer's display before the user changes anything. */
@@ -86,7 +152,13 @@ function cameraCorrectionKnown(state: CameraStateSnapshot): boolean {
 
 /** Mutable frame state belongs to the canvas subscription, never React state. */
 export class FrameRenderer {
+  /** The range of temperatures, which photos and recordings store in every colour mode. */
   range: TemperatureRange = { minCelsius: 20, maxCelsius: 40 };
+  /** The range last shown in Temperature or Peak hold; Lock scale holds it. */
+  private shownRange = this.range;
+  private locked = false;
+  /** The reference readings or the peaks, NaN without one; null in Temperature. */
+  private compared: { key: string; conversion: Conversion; readings: Float64Array } | null = null;
   private recorded: { frame: ThermalFrame; options: SnapshotOptions; receivedAt: number } | null =
     null;
   private marks: Overlay | null = null;
@@ -124,6 +196,34 @@ export class FrameRenderer {
     this.source = document.createElement('canvas');
   }
   /**
+   * The values the colours show: null for the temperatures themselves, else
+   * the differences in kelvin or the peaks, NaN for a pixel without a value.
+   * The image is the new reference or the first peaks when `key` or the
+   * conversion is not the one of the frames before.
+   */
+  private compare(
+    image: CelsiusImage,
+    conversion: Conversion,
+    mode: ColourMode,
+    key: string,
+  ): Float64Array | null {
+    if (mode === 'temperature') {
+      this.compared = null;
+      return null;
+    }
+    const kept = this.compared;
+    if (
+      !kept ||
+      kept.key !== key ||
+      (kept.conversion !== conversion &&
+        JSON.stringify(kept.conversion) !== JSON.stringify(conversion))
+    )
+      this.compared = { key, conversion, readings: certainReadings(image) };
+    else if (mode === 'peak') raisePeaks(kept.readings, image);
+    const { readings } = this.compared!;
+    return mode === 'peak' ? readings : differenceFrom(readings, image);
+  }
+  /**
    * Draws a frame and returns the values its readings show: none when the
    * frame cannot be converted, null for a mode without temperature data.
    */
@@ -132,6 +232,7 @@ export class FrameRenderer {
     profile: CameraProfile,
     mode: VideoMode,
     settings: ViewSettings,
+    colours: Colours = TEMPERATURE,
   ): Reading[] | null {
     this.recorded = null;
     this.marks = null;
@@ -143,16 +244,15 @@ export class FrameRenderer {
       this.drawImage(input, settings);
       return null;
     }
-    const selectedConversion = profile.conversions.find(
-      (c) =>
-        c.gain ===
-        (input.kind === 'yuyv'
-          ? (input.cameraState?.values['gain'] ??
-            (input.cameraState?.origin === 'camera' ? 'unknown' : settings.gain))
-          : settings.gain),
-    );
+    const gain =
+      input.kind === 'yuyv'
+        ? (input.cameraState?.values['gain'] ??
+          (input.cameraState?.origin === 'camera' ? 'unknown' : settings.gain))
+        : settings.gain;
+    const selectedConversion = profile.conversions.find((c) => c.gain === gain);
     const conversion = selectedConversion?.conversion;
     if (input.kind !== 'thermal' && (!conversion || !mode.layout)) {
+      this.compared = null;
       this.warning.textContent = 'No verified conversion for this mode. Readings unavailable.';
       this.canvas.getContext('2d')?.clearRect(0, 0, this.canvas.width, this.canvas.height);
       this.redrawOverlay();
@@ -232,8 +332,38 @@ export class FrameRenderer {
     );
     this.onAlarm?.(this.alarmState.high.active);
     const automatic = autoRange(image);
+    const compared = this.compare(
+      image,
+      input.kind === 'thermal' ? input.frame.conversion : conversion!,
+      colours.mode,
+      JSON.stringify([
+        colours,
+        readingsKey(
+          { profile, mode },
+          image,
+          // A decoded frame has its gain in its camera state and conversion.
+          input.kind === 'thermal' ? undefined : String(gain),
+          frameState,
+          analysis,
+        ),
+      ]),
+    );
+    // Lock scale holds the bounds on screen, which in Peak hold are those of the peaks.
+    if (settings.locked && !this.locked) this.range = this.shownRange;
+    this.locked = settings.locked;
     if (settings.range) this.range = settings.range;
     else if (!settings.locked && automatic) this.range = automatic;
+    const following = !settings.range && !settings.locked;
+    if (colours.mode !== 'peak' || !following) this.shownRange = this.range;
+    else
+      this.shownRange =
+        autoRange({ ...image, celsius: compared!, uncertain: null }) ?? this.shownRange;
+    const difference = colours.mode === 'difference';
+    // What the colours show and between which bounds; readings never use these.
+    const shown = compared ?? celsius;
+    const range = difference
+      ? differenceRange(shown, differenceLimit(profile.sensor.netd?.kelvin))
+      : this.shownRange;
     const expected = profile.sensor.ranges.find((r) => r.gain === settings.gain);
     const readingsWarning = !automatic
       ? 'No certain temperature readings.'
@@ -242,19 +372,30 @@ export class FrameRenderer {
         ? 'Data look inconsistent with the declared camera mode. Check gain and factory settings.'
         : outsideRange
           ? 'Readings outside this sensor range are uncertain and excluded from measurements.'
-          : '';
+          : difference && !shown.some(Number.isFinite)
+            ? NO_DIFFERENCE
+            : '';
     this.warning.textContent = correctionUnknown
       ? [CAMERA_CORRECTION_UNKNOWN, readingsWarning].filter(Boolean).join(' ')
       : readingsWarning;
-    const rgba = renderPalette(celsius, this.range, settings.palette);
-    if (analysis?.isotherm)
-      paintIsotherms(rgba, celsius, decoded.uncertain, [
-        { kind: 'above', celsius: analysis.threshold, color: [255, 0, 0] },
-      ]);
+    const rgba = renderPalette(shown, range, settings.palette);
+    if (analysis?.isotherm) {
+      const above: Isotherm = {
+        kind: 'above',
+        celsius: analysis.threshold,
+        color: [255, 0, 0],
+      };
+      paintIsotherms(rgba, celsius, decoded.uncertain, [above]);
+      // A pixel without a difference is transparent, but its temperature can be above.
+      if (difference)
+        isothermMask(celsius, decoded.uncertain, above).forEach((inside, i) => {
+          if (inside) rgba[i * 4 + 3] = 255;
+        });
+    }
     const selected = analysis?.objects.find((o) => o.id === analysis.selected && o.kind === 'Area');
     if (analysis?.highlight && selected) {
       const { area } = geometry(selected, image);
-      const grey = renderPalette(celsius, this.range, 'white-hot');
+      const grey = renderPalette(shown, range, 'white-hot');
       for (let y = 0; y < image.height; y++)
         for (let x = 0; x < image.width; x++) {
           if (x < area.x || x >= area.x + area.width || y < area.y || y >= area.y + area.height) {
@@ -263,9 +404,11 @@ export class FrameRenderer {
           }
         }
     }
-    if (settings.uncertain && decoded.uncertain)
-      for (let i = 0; i < decoded.uncertain.length; i++) {
-        if (decoded.uncertain[i]) rgba.set([255, 0, 255, 255], i * 4);
+    if (settings.uncertain)
+      for (let i = 0; i < shown.length; i++) {
+        // Compared values mark the pixels without one: a peak may be older than an uncertain reading.
+        if (compared ? !Number.isFinite(compared[i]) : decoded.uncertain?.[i])
+          rgba.set([255, 0, 255, 255], i * 4);
       }
     this.source.width = decoded.width;
     this.source.height = decoded.height;
@@ -299,15 +442,11 @@ export class FrameRenderer {
     this.scale.height = 1;
     const values = Float64Array.from(
       { length: 256 },
-      (_, i) => this.range.minCelsius + (i / 255) * (this.range.maxCelsius - this.range.minCelsius),
+      (_, i) => range.minCelsius + (i / 255) * (range.maxCelsius - range.minCelsius),
     );
     this.scale
       .getContext('2d')
-      ?.putImageData(
-        new ImageData(renderPalette(values, this.range, settings.palette), 256, 1),
-        0,
-        0,
-      );
+      ?.putImageData(new ImageData(renderPalette(values, range, settings.palette), 256, 1), 0, 0);
     const thermal: ThermalFrame =
       input.kind === 'thermal'
         ? input.frame
@@ -352,7 +491,9 @@ export class FrameRenderer {
         },
       },
     };
-    this.bounds.textContent = `${formatTemperature(this.range.minCelsius, analysis?.unit ?? 'C')} — ${formatTemperature(this.range.maxCelsius, analysis?.unit ?? 'C')}`;
+    const format = difference ? formatTemperatureDifference : formatTemperature;
+    const unit = analysis?.unit ?? 'C';
+    this.bounds.textContent = `${format(range.minCelsius, unit)} — ${format(range.maxCelsius, unit)}`;
     return result?.readings ?? [];
   }
   /**
@@ -360,6 +501,7 @@ export class FrameRenderer {
    * as set, with no readings, alarm, photo or recording frame.
    */
   private drawImage(input: Exclude<RawFrame, { kind: 'thermal' }>, settings: ViewSettings) {
+    this.compared = null;
     const rgba = input.kind === 'yuyv' ? yuyvToRgba(input) : yuv420ToRgba(input);
     this.source.width = input.width;
     this.source.height = input.height;

@@ -12,7 +12,13 @@ export async function openRecording(source: ByteSource): Promise<RecordingPlayer
   const reader = await IrvisReader.open(source);
   if (!reader.frames.length) throw new Error('Recording contains no complete frames.');
   const first = reader.frames[0]!.timestamp;
-  let state: PlayerViewState = { position: 0, duration: reader.duration, paused: true, rate: 1 };
+  let state: PlayerViewState = {
+    position: 0,
+    duration: reader.duration,
+    paused: true,
+    rate: 1,
+    jumps: 0,
+  };
   const states = new Set<(s: PlayerViewState) => void>();
   const frames = new Set<(f: ThermalFrame) => void>();
   const views = new Set<(v: ViewStateValues) => void>();
@@ -90,7 +96,7 @@ export async function openRecording(source: ByteSource): Promise<RecordingPlayer
       if (state.position >= state.duration) {
         version++;
         lastIndex = -1;
-        publish({ position: 0 });
+        publish({ position: 0, jumps: state.jumps + 1 });
       }
       anchorPosition = state.position;
       anchor = performance.now();
@@ -109,7 +115,7 @@ export async function openRecording(source: ByteSource): Promise<RecordingPlayer
       lastIndex = -1;
       anchorPosition = Math.max(0, Math.min(state.duration, value));
       anchor = performance.now();
-      publish({ position: anchorPosition });
+      publish({ position: anchorPosition, jumps: state.jumps + 1 });
       void deliver();
     },
     setRate(rate) {

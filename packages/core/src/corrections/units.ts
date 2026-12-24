@@ -41,12 +41,32 @@ export function unitDeltaToCelsius(delta: number, unit: TemperatureUnit): number
  * finite, such as the NaN of a pixel without a temperature, is `–`.
  */
 export function formatTemperature(celsius: number, unit: TemperatureUnit, digits = 1): string {
+  const text = fixed(celsiusToUnit(celsius, unit), digits);
+  return text === null ? '–' : `${text} ${unitSymbol(unit)}`;
+}
+
+/**
+ * A temperature difference in kelvin as text in `unit`, without the offset
+ * between the scales and always signed: `+1.0 °C`, `+1.8 °F`, `-1.0 K`. A
+ * difference that rounds to zero has no sign. Digits and values that are not
+ * finite as in `formatTemperature`.
+ */
+export function formatTemperatureDifference(
+  kelvin: number,
+  unit: TemperatureUnit,
+  digits = 1,
+): string {
+  const text = fixed(celsiusDeltaToUnit(kelvin, unit), digits);
+  if (text === null) return '–';
+  return `${Number(text) > 0 ? '+' : ''}${text} ${unitSymbol(unit)}`;
+}
+
+/** `toFixed` without a sign on zero (-0.04 rounds to "-0.0"); null when `value` is not finite. */
+function fixed(value: number, digits: number): string | null {
   if (!Number.isInteger(digits) || digits < 0 || digits > 3) {
     throw new Error(`digits must be an integer from 0 to 3, not ${String(digits)}`);
   }
-  if (!Number.isFinite(celsius)) return '–';
-  const text = celsiusToUnit(celsius, unit).toFixed(digits);
-  // -0.04 rounds to "-0.0"; a reading of zero has no sign.
-  const unsigned = /^-0(\.0*)?$/.test(text) ? text.slice(1) : text;
-  return `${unsigned} ${unitSymbol(unit)}`;
+  if (!Number.isFinite(value)) return null;
+  const text = value.toFixed(digits);
+  return /^-0(\.0*)?$/.test(text) ? text.slice(1) : text;
 }

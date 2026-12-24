@@ -311,6 +311,7 @@ describe('Viewer', () => {
       profile,
       profile.videoModes[0],
       expect.objectContaining({ palette: 'rainbow' }),
+      { mode: 'temperature', start: '0/1/0' },
     );
   });
 });
@@ -387,7 +388,8 @@ describe('image-only view', () => {
     // The viewer subscribes in an effect after the render that shows the session.
     await waitFor(() => expect(live.subscribed()).toBe(true));
     act(() => live.emit(frame));
-    await waitFor(() => expect(draw).toHaveBeenCalledWith(frame, profile, mode, expect.anything()));
+    await waitFor(() => expect(draw.mock.lastCall?.slice(0, 3)).toEqual([frame, profile, mode]));
+    expect(group('Colours show')).toBeNull();
     expect(screen.getByText('Capture photo', { selector: 'button' }).hasAttribute('disabled')).toBe(
       true,
     );

@@ -1,5 +1,6 @@
 // Palettes, rendering and measurements on corrected readings:
 // docs/features/core-technical.md#interfaces
+export * from './compare.ts';
 export { celsiusImage, checkImage, type CelsiusImage, type PixelReading } from './image.ts';
 export * from './measurements.ts';
 export {
