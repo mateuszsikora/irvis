@@ -28,6 +28,7 @@ vi.mock('../src/render.ts', async (original) => ({
     draw = draw;
     recordingFrame = () => null;
     exportFrame = () => {};
+    dispose = () => {};
   },
 }));
 vi.mock('@irvis/media', async (original) => ({

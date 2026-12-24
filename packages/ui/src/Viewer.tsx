@@ -44,16 +44,26 @@ import {
 import { Icon } from './Icon.tsx';
 import {
   FrameRenderer,
+  initialDisplay,
   initialSettings,
   type ColourMode,
   type Colours,
+  type Display,
+  type Rendering,
   type ViewSettings,
 } from './render.ts';
+import { CONTOUR_STEPS, sharpProblem, type ContourStep } from './sharp.ts';
 
 const COLOUR_MODES: readonly { mode: ColourMode; label: string }[] = [
   { mode: 'temperature', label: 'Temperature' },
   { mode: 'difference', label: 'Difference' },
   { mode: 'peak', label: 'Peak hold' },
+];
+
+const RENDERINGS: readonly { rendering: Rendering; label: string }[] = [
+  { rendering: 'clear', label: 'Clear' },
+  { rendering: 'smooth', label: 'Smooth' },
+  { rendering: 'sharp', label: 'Sharp' },
 ];
 
 export interface ViewerProps {
@@ -107,6 +117,11 @@ export function Viewer({
     colours.current = { mode, start: String(Number(colours.current.start) + 1) };
     setColourMode(mode);
   }
+  // Outside ViewSettings as well: it changes the screen only.
+  const [display, setDisplay] = useState<Display>(initialDisplay);
+  const [sharpUnsupported] = useState(sharpProblem);
+  /** Why Sharp did not start or stopped, until a rendering is chosen again. */
+  const [sharpStopped, setSharpStopped] = useState('');
   // A photo is open: one frame, with nothing to compare it with.
   const [still, setStill] = useState(false);
   const playbackCorrectionOverride = useRef(false);
@@ -289,6 +304,7 @@ export function Viewer({
   const bounds = useRef<HTMLOutputElement>(null),
     warning = useRef<HTMLParagraphElement>(null);
   const current = useRef(settings);
+  const currentDisplay = useRef(display);
   const latest = useRef<{
     frame: RawFrame;
     mode: VideoMode;
@@ -308,6 +324,9 @@ export function Viewer({
     current.current = settings;
   }, [settings]);
   useEffect(() => {
+    currentDisplay.current = display;
+  }, [display]);
+  useEffect(() => {
     return () => {
       generation.current++;
       void active.current?.close().catch(() => {});
@@ -325,6 +344,10 @@ export function Viewer({
       readouts.current ?? undefined,
       (active) => setTriggered(active && latest.current?.generation === generation.current),
       overlay.current ?? undefined,
+      (message) => {
+        setDisplay((d) => ({ ...d, rendering: 'clear' }));
+        setSharpStopped(message);
+      },
     );
     rendererRef.current = renderer;
     const chart = new ReadingsChart(chartFigure.current, chartCanvas.current, chartLegend.current);
@@ -358,6 +381,7 @@ export function Viewer({
     let previousFrame = latest.current;
     let previousSettings = current.current;
     let previousColours = colours.current;
+    let previousDisplay = currentDisplay.current;
     let request = 0;
     const draw = () => {
       const value = latest.current;
@@ -365,7 +389,8 @@ export function Viewer({
         value &&
         (value !== previousFrame ||
           previousSettings !== current.current ||
-          previousColours !== colours.current)
+          previousColours !== colours.current ||
+          previousDisplay !== currentDisplay.current)
       ) {
         const { mode, start } = colours.current;
         // A frame that cannot be drawn has no readings: a gap in the chart.
@@ -382,6 +407,7 @@ export function Viewer({
               ...(value.captureMetadata ? { captureMetadata: value.captureMetadata } : {}),
             },
             { mode, start: `${start}/${value.opening}/${value.jumps ?? 0}` },
+            currentDisplay.current,
           );
         } catch (e) {
           setTriggered(false);
@@ -399,12 +425,14 @@ export function Viewer({
         previousFrame = value;
         previousSettings = current.current;
         previousColours = colours.current;
+        previousDisplay = currentDisplay.current;
       }
       chart.draw(current.current.analysis!.unit);
       request = requestAnimationFrame(draw);
     };
     request = requestAnimationFrame(draw);
     return () => {
+      renderer.dispose();
       rendererRef.current = null;
       chartRef.current = null;
       resized?.disconnect();
@@ -509,6 +537,11 @@ export function Viewer({
   const viewMode = session?.mode ?? findVideoMode(profile, modeId);
   // The camera's picture without temperatures; a photo or recording opened over it has them.
   const imageView = viewMode?.layout === null && !photoName;
+  const noSharp =
+    sharpUnsupported ??
+    (imageView ? 'Sharp needs temperatures, and this video mode has none.' : null);
+  // Sharp chosen for a photo shows as Clear in an image-only view opened after it.
+  const rendering = noSharp && display.rendering === 'sharp' ? 'clear' : display.rendering;
   // The profile's camera commands are for its own modes; another may be another camera's.
   const controls = !imageView || !viewMode || profile.videoModes.includes(viewMode);
   /** The unrotated image pixel at a client position, when the canvas shows temperatures. */
@@ -705,7 +738,7 @@ export function Viewer({
                 </strong>
               )}
               <span>
-                {settings.smooth ? 'Smooth' : 'Clear'} · {settings.rotation}°
+                {RENDERINGS.find((r) => r.rendering === rendering)?.label} · {settings.rotation}°
               </span>
             </div>
             <div className={`view-stage ${hasFrame ? 'has-frame' : ''}`}>
@@ -845,13 +878,18 @@ export function Viewer({
               </select>
             </label>
             <div className="segmented" role="group" aria-label="Rendering">
-              {['Clear', 'Smooth'].map((value) => (
+              {RENDERINGS.map(({ rendering: value, label }) => (
                 <button
                   key={value}
-                  aria-pressed={settings.smooth === (value === 'Smooth')}
-                  onClick={() => update({ smooth: value === 'Smooth' })}
+                  aria-pressed={rendering === value}
+                  disabled={value === 'sharp' && !!noSharp}
+                  aria-describedby={value === 'sharp' && noSharp ? 'sharp-help' : undefined}
+                  onClick={() => {
+                    setSharpStopped('');
+                    setDisplay((d) => ({ ...d, rendering: value }));
+                  }}
                 >
-                  {value}
+                  {label}
                 </button>
               ))}
             </div>
@@ -865,7 +903,43 @@ export function Viewer({
                 <span>Uncertain pixels</span>
               </label>
             )}
+            {!imageView && (
+              <label className="zoom-control">
+                Contours
+                <select
+                  aria-label="Contours"
+                  aria-describedby={rendering === 'sharp' ? undefined : 'contours-help'}
+                  disabled={rendering !== 'sharp'}
+                  value={display.contours}
+                  onChange={(e) => {
+                    const contours = Number(e.target.value) as ContourStep;
+                    setDisplay((d) => ({ ...d, contours }));
+                  }}
+                >
+                  {CONTOUR_STEPS.map((step) => (
+                    <option key={step} value={step}>
+                      {step ? `${step} ${unitSymbol(settings.analysis!.unit)}` : 'Off'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
+          {sharpStopped && (
+            <p className="notice" role="alert">
+              {sharpStopped}
+            </p>
+          )}
+          {noSharp && (
+            <p id="sharp-help" className="panel-help">
+              {noSharp}
+            </p>
+          )}
+          {!imageView && rendering !== 'sharp' && (
+            <p id="contours-help" className="panel-help">
+              Contours are available in Sharp only.
+            </p>
+          )}
           {/* Hidden, not removed: the renderer holds the readings output from its mount. */}
           <section className="panel-card" aria-label="Readings" hidden={imageView}>
             <div className="panel-heading">

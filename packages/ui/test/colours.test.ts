@@ -358,12 +358,12 @@ describe('a new reference and new peaks', () => {
     ).toBe(false);
   });
 
-  it('do not start because of palette, unit, orientation, smoothing, measurements or Stop', () => {
+  it('do not start because of palette, unit, orientation, measurements or Stop', () => {
     for (const settings of [
       { palette: 'viridis' as const },
       analysis({ unit: 'F' }),
       { rotation: 90, mirrorX: true, mirrorY: true },
-      { smooth: true, uncertain: true },
+      { uncertain: true },
       // Stop raises it for the frame that stays on screen.
       { alarmGeneration: 2 },
       analysis({

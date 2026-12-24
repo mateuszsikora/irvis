@@ -414,6 +414,30 @@ Invariants 1 to 14 belong to the documentation contract, 15 to 17 to the archite
   - `packages/ui/test/colours.test.ts::a new reference and new peaks::start after a change of the camera's emissivity, reflected temperature, other correction or gain`
   - `packages/ui/test/colours.test.ts::a new reference and new peaks::start after a change of the declared gain of a live frame, and after a frame without readings`
   - `packages/ui/test/colours.test.ts::a new reference and new peaks::do not start because of the camera's internal temperature, its palette or a command that changed nothing`
-  - `packages/ui/test/colours.test.ts::a new reference and new peaks::do not start because of palette, unit, orientation, smoothing, measurements or Stop`
+  - `packages/ui/test/colours.test.ts::a new reference and new peaks::do not start because of palette, unit, orientation, measurements or Stop`
   - `packages/ui/test/colour-modes.test.tsx::colour mode controls::keep the reference on Stop and start again with the next session`
   - `packages/backend-replay/test/player.test.ts::recording player::counts moves to another time before their frame arrives, and not frames played in order`
+- **97.** Sharp and Contours change only the screen: readings, alarm, colour bounds, photos, recording frames and the picture that exports enlarge are the same in every rendering.
+  - `packages/ui/test/sharp.test.ts::what does not depend on the rendering::readings, alarm, colour bounds, photos, recording frames and the exported picture`
+  - `packages/ui/test/rendering.test.tsx::rendering controls::do not reach an MP4 export`
+- **98.** Sharp puts every pixel of the image where Clear and the pointer have it, in all rotations and mirrorings and at every Scale and pixel density, and outside contour lines shows only colours of the palette, none beyond the pixels around a point.
+  - `packages/ui/test/sharp.test.ts::sharp picture::puts every point of the image where Clear has it, in all rotations and mirrorings`
+  - `packages/ui/test/gpu/sharp.integration.mjs::sharp on a graphics device::puts every pixel where the pointer finds it, in all rotations and mirrorings`
+  - `packages/ui/test/gpu/sharp.integration.mjs::sharp on a graphics device::shows only colours of the palette, none beyond the pixels around a point, and a sharp edge`
+  - `packages/ui/test/gpu/sharp.integration.mjs::sharp on a graphics device::lies over the picture in Clear at every Scale and pixel density, and survives a lost device`
+- **99.** In Sharp, isotherms, the uncertain overlay and pixels without a value are whole blocks in the colour they have in Clear, without contours, and a missing value never enters the interpolation as a number.
+  - `packages/ui/test/sharp.test.ts::sharp picture::keeps a pixel without a value out of the interpolation`
+  - `packages/ui/test/sharp.test.ts::sharp picture::draws isotherms, the uncertain overlay and pixels without a value as blocks, and the surroundings of an area in greyscale`
+  - `packages/ui/test/gpu/sharp.integration.mjs::sharp on a graphics device::keeps blocks whole and their colours and missing values out of the pixels around them`
+- **100.** Contours lie at whole multiples of the step in the selected unit, do not move with the colour range, and are not drawn outside it. In Difference there is none at no change, where noise would scatter it.
+  - `packages/ui/test/sharp.test.ts::contour levels::are whole multiples of the step in °C, °F and K`
+  - `packages/ui/test/sharp.test.ts::contour levels::are multiples of a change but not zero, without the offset between the scales, in Difference`
+  - `packages/ui/test/sharp.test.ts::contour levels::do not move with the colour range`
+  - `packages/ui/test/gpu/sharp.integration.mjs::sharp on a graphics device::draws contours one pixel wide at whole degrees of °C, °F and K, inside the colour range`
+  - `packages/ui/test/gpu/sharp.integration.mjs::sharp on a graphics device::draws no line over noise where nothing changed in Difference, and one around what did`
+- **101.** When Sharp does not start or its graphics device is lost, the view returns to Clear with a message and frames go on; leaving Sharp and closing the viewer release the device.
+  - `packages/ui/test/sharp.test.ts::sharp on the graphics device::returns to Clear once with a message when it does not start, and is tried again when chosen again`
+  - `packages/ui/test/sharp.test.ts::sharp on the graphics device::returns to Clear with a message when the device is lost, and frames go on`
+  - `packages/ui/test/sharp.test.ts::sharp on the graphics device::is released on leaving Sharp and with the renderer`
+  - `packages/ui/test/rendering.test.tsx::rendering controls::return to Clear with a message when the device is lost, while the camera goes on`
+  - `packages/ui/test/rendering.test.tsx::rendering controls::release the graphics device when the viewer closes`

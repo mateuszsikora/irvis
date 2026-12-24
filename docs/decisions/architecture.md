@@ -784,3 +784,35 @@ Status: decided (#80)
 A difference is drawn from −m to m, so that no change always has the middle colour, entry 128 of 256. m is the largest change in the image, but at least 10 × the profile's measured NETD: 0.75 K for the InfiRay P2 Pro (0.0755 K, [how it was measured](#recording-defaults-use-twice-the-static-scene-noise)). The noise of a difference of two frames is √2 × NETD, and the largest of 49,152 normally distributed values (256 × 192 pixels) is on average 4.4 standard deviations, so noise alone reaches about 6.2 × NETD, 62 % of the way to the ends of the palette, and most pixels stay within a few entries of the middle. The NETD is a scene estimate in high gain; low gain has no measurement and uses the same limit. A profile without a NETD gets 1 K.
 
 **Rejected:** a limit of 6 to 7 × NETD, because noise in a still scene would then reach the ends of the palette, which the limit is there to prevent; a percentile instead of the largest change, because a small hot spot is what the user is looking for; a limit the user sets, until someone needs one.
+
+## Sharp interpolates temperatures on the GPU with WebGL 2
+
+Status: decided (#81)
+
+Sharp computes every screen pixel from 16 temperatures, up to about 6 million pixels for each of 25 frames a second, which is work for a GPU. It uses WebGL 2, because that is available everywhere irvis runs, and one fragment shader on one triangle needs nothing newer:
+
+| Where | WebGL 2 | WebGPU on by default |
+| --- | --- | --- |
+| Chrome and Edge, macOS and Windows x64 | from 56 and 79 | from 113 |
+| Chrome and Edge, Windows on ARM | yes | no, behind a flag |
+| Chrome and Edge, Linux | yes | from 144 on Intel Gen12+ and from 147 on NVIDIA with Wayland; others, such as AMD, behind a flag |
+| Safari | from 15 | from 26, on macOS 26 only; irvis supports Safari 18 |
+| Desktop app (Electron 45) | as Chromium on each system | as Chromium on each system |
+
+The versions come from [caniuse](https://caniuse.com/webgl2) and the [WebGPU implementation status](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status) as of December 2026, not from tests in each of them. A context that would run in software is refused (`failIfMajorPerformanceCaveat`): it would hold up the page and with it the camera and a recording, which is worse than a disabled button.
+
+Nothing is read back from the GPU. Its arithmetic is not identical across devices, and [readings must be](#measurement-code-uses-only-correctly-rounded-arithmetic). The rendering is therefore an argument of `FrameRenderer.draw` beside `ViewSettings`, for the same reason as the [colour mode](#difference-and-peak-hold-change-only-the-colours-of-the-live-picture), and Smooth moved there with it. The picture in Clear is always drawn as well: exports use it, it takes the pointer, and it is on screen at once when the graphics device is lost.
+
+**Rejected:** WebGPU, because of the gaps in the table; WebGPU with WebGL 2 as a fallback, because two shaders would have to draw the same picture for no visible gain; interpolating on the CPU, because of the number of pixels; a library such as three.js or regl, because one program and three textures need none.
+
+## Sharp uses a Catmull-Rom filter held between neighbouring pixels
+
+Status: decided (#81)
+
+The filter has to keep edges, agree with the readings and invent no temperature. Catmull-Rom is a bicubic filter that passes through the value of every pixel, so the colour at a pixel's centre is the colour of its reading. On its own it overshoots beside an edge, which on a thermal image would show a cold rim around a hot object. So each one-dimensional step is held between its two middle values: no point is hotter or colder than the four pixels around it, and an edge between two pixels is no wider than the distance between their centres. Holding each step, instead of the finished value, keeps the picture continuous.
+
+Isotherm and uncertain pixels keep their colour as blocks, but their temperatures take part in the interpolation of their neighbours, so marking a pixel does not change the ones around it. A pixel without a temperature has none to take part. The mean of its neighbours stands in, computed before the upload, because GLSL does not guarantee NaN and because leaving out weights in the shader makes jumps at pixel centres.
+
+Contours follow a second field without the camera's noise. On the recorded wall in `fixtures/infiray-p2pro/static-wall/` the temperature changes by less from pixel to pixel than the noise does (NETD 0.0755 K), and lines drawn on the plain values broke into hundreds of specks. Averaging 7 × 7 pixels, but only values within 3√2 × NETD of the middle one, which two readings of one temperature practically always are, makes them lines and leaves edges in place. Neighbours count in opposite pairs, because a one-sided window at the border moved lines on a gentle slope by up to 1.5 pixels or lost them. The NETD is that of a black body; an emissivity correction enlarges noise by about 1/ε, so the limit grows by the slope of the correction, or the specks come back. Difference has no line at 0: a still scene is noise around exactly that level, and no limit on the averaging keeps it from crossing. The colours keep the plain values, so that Sharp hides nothing the camera saw. Levels are multiples of the step in the selected unit, never of the range. A line is black or white by the colour of its level, so it keeps one colour along its length.
+
+**Rejected:** a B-spline or Gaussian, because it blurs and misses the readings; Lanczos and plain Catmull-Rom, because they overshoot; a bilateral weight in the colour filter, because it turns noise into patches and needs a noise level for the picture, too; averaging the colours as well, because it would be a noise reduction the user did not ask for; marching squares on an overlay, because the lines would not match a cubic picture between the pixels.
