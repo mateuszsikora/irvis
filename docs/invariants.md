@@ -408,7 +408,7 @@ Invariants 1 to 14 belong to the documentation contract, 15 to 17 to the archite
   - `packages/ui/test/colour-modes.test.tsx::colour mode controls::open a photo in Temperature, with the other modes unavailable until Start`
   - `packages/ui/test/colour-modes.test.tsx::colour mode controls::open a recording in Temperature and start again when it moves to another time, not on Stop`
   - `packages/ui/test/colour-modes.test.tsx::colour mode controls::export an MP4 in Temperature whatever is on screen`
-- **96.** The reference and the peaks start again from the next frame after every change other than the scene that can move the readings, and after no change of display or measurements, nor Stop.
+- **96.** The reference and the peaks start again from the next frame after every change other than the scene that can move the readings, except a shutter calibration, which the camera does not report, and after no change of display or measurements, nor Stop.
   - `packages/ui/test/colours.test.ts::a new reference and new peaks::start with a new start value, camera profile, video mode or frame size`
   - `packages/ui/test/colours.test.ts::a new reference and new peaks::start after a change of host correction`
   - `packages/ui/test/colours.test.ts::a new reference and new peaks::start after a change of the camera's emissivity, reflected temperature, other correction or gain`
