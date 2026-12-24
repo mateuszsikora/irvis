@@ -144,16 +144,63 @@ function fillMissing(field: Float32Array, width: number, height: number, known: 
 
 /** Pixels in each direction that `withoutNoise` averages. */
 const CALM_RADIUS = 3;
-/** Two readings of one temperature differ by less than this many standard deviations of noise. */
-const CALM_LIMIT = 3 * Math.SQRT2;
+/**
+ * How far, in standard deviations of the noise, the medians of a pair may be
+ * from the middle one, both together, before the pair does not count.
+ */
+const CALM_LIMIT = 6;
+/** A value further than this from its median, in the same unit, is a detail and not noise. */
+const CALM_DETAIL = 5;
 
 /**
- * The field that contours follow: each value averaged with those around it
- * that differ from it by no more than noise does (a sigma filter), so an edge
- * stays where it is. On nearly even ground the noise would otherwise cross a
- * level many times and break its line into specks. Neighbours count in pairs
- * on opposite sides, so that at the image's border and beside a missing value
- * a slope does not shift the mean.
+ * Each value's median with the pairs around it, in 3 × 3 pixels: enough
+ * without noise to tell a slope from an edge. A detail smaller than the median
+ * can see, such as one hot pixel, keeps its value.
+ */
+function medians(
+  field: Float32Array,
+  width: number,
+  height: number,
+  known: Uint8Array,
+  noise: number,
+) {
+  const out = new Float32Array(field.length);
+  const around = [1, width - 1, width, width + 1];
+  const sorted = new Float32Array(9);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      const own = field[i]!;
+      sorted[0] = own;
+      let count = 1;
+      const across = x > 0 && x < width - 1,
+        down = y > 0 && y < height - 1;
+      for (let k = 0; k < 4; k++) {
+        const away = around[k]!;
+        if ((k !== 2 && !across) || (k !== 0 && !down)) continue;
+        if (!known[i + away] || !known[i - away]) continue;
+        for (let j = i - away; j <= i + away; j += 2 * away) {
+          const value = field[j]!;
+          let at = count++;
+          for (; at > 0 && sorted[at - 1]! > value; at--) sorted[at] = sorted[at - 1]!;
+          sorted[at] = value;
+        }
+      }
+      const median = sorted[count >> 1]!;
+      out[i] = Math.abs(own - median) > CALM_DETAIL * noise ? own : median;
+    }
+  return out;
+}
+
+/**
+ * The field that contours follow: each value averaged with the pairs of values
+ * on opposite sides of it. On nearly even ground the noise would otherwise
+ * cross a level many times and break its line into specks, and make it ragged
+ * elsewhere. The two of a pair on an even slope, however steep, have the same
+ * mean as the pixel between them, so averaging does not move the slope's lines,
+ * also not at the image's border and beside a missing value. Where the mean
+ * of a pair differs by more than noise does, at an edge, it does not count; its
+ * weight falls to 0 gradually, because a sudden limit makes lines ragged.
  */
 export function withoutNoise(
   field: Float32Array<ArrayBuffer>,
@@ -162,34 +209,33 @@ export function withoutNoise(
   known: Uint8Array,
   noise: number,
 ): Float32Array<ArrayBuffer> {
-  const limit = CALM_LIMIT * noise;
+  const guide = medians(field, width, height, known, noise);
+  const scale = 1 / (CALM_LIMIT * noise) ** 2;
   const out = new Float32Array(field.length);
   for (let y = 0; y < height; y++) {
     const down = Math.min(CALM_RADIUS, y, height - 1 - y);
     for (let x = 0; x < width; x++) {
       const i = y * width + x;
       if (!known[i]) continue;
-      const own = field[i]!;
       const across = Math.min(CALM_RADIUS, x, width - 1 - x);
+      const own = 2 * field[i]!,
+        middle = 2 * guide[i]!;
       let sum = 0,
-        count = 1;
+        weights = 1;
       for (let v = 0; v <= down; v++)
         // One of each pair: the rows below, and the rest of this one.
         for (let u = v ? -across : 1; u <= across; u++) {
-          const away = v * width + u;
-          if (!known[i + away] || !known[i - away]) continue;
-          const one = field[i + away]! - own,
-            other = field[i - away]! - own;
-          if (one <= limit && one >= -limit) {
-            sum += one;
-            count++;
-          }
-          if (other <= limit && other >= -limit) {
-            sum += other;
-            count++;
-          }
+          const one = i + v * width + u,
+            other = i - v * width - u;
+          if (!known[one] || !known[other]) continue;
+          const off = guide[one]! + guide[other]! - middle;
+          const near = 1 - off * off * scale;
+          if (near <= 0) continue;
+          const weight = near * near;
+          sum += weight * (field[one]! + field[other]! - own);
+          weights += 2 * weight;
         }
-      out[i] = own + sum / count;
+      out[i] = field[i]! + sum / weights;
     }
   }
   return out;

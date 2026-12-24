@@ -303,7 +303,7 @@ describe('contour levels', () => {
     const known = new Uint8Array(field.length).fill(1);
     known[20] = 0;
     const calm = withoutNoise(field, width, height, known, 0.05);
-    // Fewer pixels have one opposite at the border, and in the corners none has.
+    // Fewer pixels have one opposite at the border and beside an edge, and in the corners none has.
     const off = (values: Float32Array, border: number) =>
       Math.max(
         ...values.map((value, i) => {
@@ -314,8 +314,8 @@ describe('contour levels', () => {
         }),
       );
     expect(off(field, 1)).toBeGreaterThan(0.08);
-    expect(off(calm, 1)).toBeLessThan(0.04);
-    expect(off(calm, 2)).toBeLessThan(0.02);
+    expect(off(calm, 1)).toBeLessThan(0.05);
+    expect(off(calm, 2)).toBeLessThan(0.03);
     // The colours keep every value as it is, and without contours nothing is averaged.
     const frame = {
       width,
@@ -332,6 +332,29 @@ describe('contour levels', () => {
       expect([lined[i * 4], lined[i * 4 + 2]]).toEqual([field[i], calm[i]]);
       expect(plain[i * 4 + 2]).toBe(field[i]);
     }
+  });
+
+  it('are not ragged on a steep slope with noise, and stay around one hot pixel', () => {
+    // 0.28 K for each pixel, as in the demo, across the grid, and noise of 0.0755 K.
+    const size = 40,
+      noise = 0.0755;
+    let seed = 3;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const normal = () => Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
+    const slope = (i: number) => 20 + 0.24 * (i % size) + 0.145 * Math.floor(i / size);
+    const field = Float32Array.from({ length: size * size }, (_, i) => slope(i) + noise * normal());
+    const known = new Uint8Array(field.length).fill(1);
+    const spread = (values: Float32Array) =>
+      Math.sqrt(values.reduce((sum, v, i) => sum + (v - slope(i)) ** 2, 0) / values.length);
+    expect(spread(field)).toBeGreaterThan(0.07);
+    expect(spread(withoutNoise(field, size, size, known, noise))).toBeLessThan(0.03);
+
+    const even = new Float32Array(field.length).fill(20);
+    const hot = 20 * size + 20;
+    even[hot] = 20.5;
+    const calm = withoutNoise(even, size, size, known, noise);
+    expect(calm[hot]).toBeCloseTo(20.5, 5);
+    expect(calm[hot + 1]).toBeCloseTo(20, 5);
   });
 
   it('stay in place on a slope at the border of the image and beside a missing value', () => {
@@ -356,29 +379,28 @@ describe('contour levels', () => {
         },
       });
     const display: Display = { rendering: 'sharp', contours: 0.5 };
-    // Readings in turn 0.25 K apart as the sensor saw them: within the noise of a
-    // black body, and so are the 0.5 K they become at an emissivity of 0.5.
     const low = { emissivity: 0.5, reflectedCelsius: 20, offsetKelvin: 0 };
-    const row = Array.from({ length: 9 }, (_, i) => 20 + (i % 2) / 4);
-    const spread = (frame: RawFrame, correction: typeof low | null) => {
+    // Even ground at 20 °C and one pixel above it.
+    const field = (above: number) =>
+      Array.from({ length: 81 }, (_, i) => (i === 40 ? 20 + above : 20));
+    /** How far above the ground the pixel is for contours. */
+    const left = (frame: RawFrame, correction: typeof low | null) => {
       const view = setup();
       view.draw(frame, display, analysis({ correction }));
-      const middle = [3, 4, 5].map((i) => uploaded.at(-1)![i * 4 + 2]!);
       view.renderer.dispose();
-      return Math.max(...middle) - Math.min(...middle);
+      return uploaded.at(-1)![40 * 4 + 2]! - 20;
     };
-    expect(spread(thermal(row), null)).toBeLessThan(0.1);
-    expect(spread(thermal(row), low)).toBeLessThan(0.2);
+    // 0.25 K is within the noise of a black body (0.0755 K, up to five times that) ...
+    expect(left(thermal(field(0.25), 9), null)).toBeLessThan(0.02);
+    // ... and so is the 0.5 K it becomes at an emissivity of 0.5.
+    expect(left(thermal(field(0.25), 9), low)).toBeLessThan(0.04);
     // The camera applied it: the same readings reach irvis already corrected.
-    const camera = thermal(
-      row.map((_, i) => 20 + (i % 2) / 2),
-      9,
-      undefined,
-      { origin: 'camera', values: { emissivity: 0.5, 'reflected-temperature': 20 } },
-    );
-    expect(spread(camera, null)).toBeLessThan(0.2);
-    // Without the correction 0.5 K is a real step, and stays.
-    expect(spread(thermal(row.map((_, i) => 20 + (i % 2) / 2)), null)).toBeCloseTo(0.5, 5);
+    const camera = { emissivity: 0.5, 'reflected-temperature': 20 };
+    expect(
+      left(thermal(field(0.5), 9, undefined, { origin: 'camera', values: camera }), null),
+    ).toBeLessThan(0.04);
+    // Without the correction 0.5 K is a real detail, and stays.
+    expect(left(thermal(field(0.5), 9), null)).toBeCloseTo(0.5, 5);
 
     expect(noiseGain({ emissivity: 1, reflectedCelsius: 20, offsetKelvin: 3 }, 25)).toBeCloseTo(1);
     expect(noiseGain(low, 20)).toBeCloseTo(2, 2);
