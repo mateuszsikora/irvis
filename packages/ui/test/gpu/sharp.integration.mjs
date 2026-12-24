@@ -32,15 +32,18 @@ beforeAll(async () => {
   });
   await server.listen();
   url = server.resolvedUrls.local[0];
-  await Promise.all(
+  // Both settle before a failure ends the setup, so that afterAll closes what was launched.
+  const opened = await Promise.allSettled(
     Object.entries({ chromium, webkit }).map(async ([name, type]) => {
       const browser = await type.launch(
         // Headless Chromium otherwise draws in software, which Sharp refuses.
         name === 'chromium' ? { channel: 'chromium', args: ['--enable-gpu'] } : {},
       );
-      engines[name] = { browser, ...(await open(browser)) };
+      engines[name] = { browser };
+      Object.assign(engines[name], await open(browser));
     }),
   );
+  for (const { status, reason } of opened) if (status === 'rejected') throw reason;
 });
 afterAll(async () => {
   await Promise.all(Object.values(engines).map(({ browser }) => browser.close()));
@@ -399,6 +402,17 @@ describe('sharp on a graphics device', () => {
         }),
       ),
     );
+  });
+
+  it('says when the graphics device refuses a picture, instead of showing another', async () => {
+    const width = 100_000;
+    await everywhere(async (draw) => {
+      const frame = { width, height: 1, values: new Array(width).fill(20) };
+      const options = { size: { width: 10, height: 10 }, placement: { left: 0, top: 0, scale: 1 } };
+      await expect(draw({ frame, ...options })).rejects.toThrow(
+        'The graphics device refused a picture of 100000 × 1 pixels.',
+      );
+    });
   });
 
   it('draws a frame at full window size well within the 40 ms of a 25 fps camera', async () => {

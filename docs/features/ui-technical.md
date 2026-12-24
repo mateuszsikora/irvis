@@ -78,7 +78,7 @@ The rendering is a `Display` (`rendering`: `clear`, `smooth` or `sharp`; `contou
 | `Sharp needs WebGL 2 on a graphics processor, which this browser or computer does not offer.` | `sharpProblem`: no `WebGL2RenderingContext`, or no context |
 | `Sharp needs temperatures, and this video mode has none.` | an image-only view |
 | `Contours are available in Sharp only.` | another rendering is on |
-| `Sharp could not start: <reason> The view is back to Clear.` | `SharpRenderer` threw: `WebGL 2 is unavailable.`, `The graphics device was lost.`, the driver's shader log or `The graphics program did not link.` |
+| `Sharp could not start: <reason> The view is back to Clear.` | `SharpRenderer` threw: `WebGL 2 is unavailable.`, `The graphics device was lost.`, the driver's shader log, `The graphics program did not link.` or, when the device does not take textures of the frame's size, `The graphics device refused a picture of <width> × <height> pixels.` The last is asked for only when the size changes, because the page waits for the answer. |
 | `Sharp stopped: the graphics device was lost. The view is back to Clear.` | `webglcontextlost` |
 
 The last two come through the `onSharpStopped` callback, which sets the rendering back to Clear; the message stays until a rendering is chosen.

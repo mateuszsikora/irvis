@@ -465,6 +465,26 @@ describe('sharp on the graphics device', () => {
     }
   });
 
+  it('stops when the graphics device refuses a frame of another size, and asks once per size', () => {
+    let error = 'NO_ERROR';
+    const context = fakeWebGl({ getError: () => error });
+    next = () => context;
+    const view = setup();
+    view.draw(thermal([20, 21]));
+    view.draw(thermal([22, 23]));
+    expect(context.count('getError')).toBe(1);
+    expect(view.stopped).not.toHaveBeenCalled();
+    error = 'OUT_OF_MEMORY';
+    view.draw(thermal([20, 21, 22]));
+    expect(view.stopped.mock.calls).toEqual([
+      [
+        'Sharp could not start: The graphics device refused a picture of 3 × 1 pixels. The view is back to Clear.',
+      ],
+    ]);
+    expect(view.sharpCanvas()).toBeNull();
+    expect(context.loseContext).toHaveBeenCalled();
+  });
+
   it('returns to Clear with a message when the device is lost, and frames go on', () => {
     const view = setup();
     view.draw(thermal([20, 30, 40]));

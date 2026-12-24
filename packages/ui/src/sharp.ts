@@ -524,7 +524,10 @@ export class SharpRenderer {
     return this.gl.getUniformLocation(this.program, name);
   }
 
-  /** Draws `frame`, uploading it unless it is the one drawn last, over the whole canvas. */
+  /**
+   * Draws `frame`, uploading it unless it is the one drawn last, over the whole
+   * canvas. Throws when the graphics device does not take it.
+   */
   draw(frame: SharpFrame, at: SharpPlacement) {
     const { gl } = this;
     if (frame !== this.frame) {
@@ -549,8 +552,16 @@ export class SharpRenderer {
           ...([gl.TEXTURE_2D, 0, gl.RGBA8, PALETTE_SIZE, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE] as const),
           sharpColours(frame.palette),
         );
-        this.palette = frame.palette;
       }
+      // A refused texture leaves an old or empty picture without a word. Asking
+      // makes the page wait for the device, so only for textures of a new size.
+      if (width !== this.frame?.width || height !== this.frame.height) {
+        const error = gl.getError();
+        if (gl.isContextLost()) throw new Error('The graphics device was lost.');
+        if (error !== gl.NO_ERROR)
+          throw new Error(`The graphics device refused a picture of ${width} × ${height} pixels.`);
+      }
+      this.palette = frame.palette;
       this.frame = frame;
     }
     const { origin, right, down } = sharpTransform(frame, frame.orientation, at);

@@ -13,6 +13,7 @@ export function fakeWebGl(overrides: Record<string, unknown> = {}) {
     getProgramInfoLog: () => '',
     getShaderInfoLog: () => '',
     isContextLost: () => false,
+    getError: () => 'NO_ERROR',
     getUniformLocation: (_program: unknown, name: string) => name,
     ...overrides,
   };
