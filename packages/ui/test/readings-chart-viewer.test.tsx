@@ -33,6 +33,7 @@ vi.mock('../src/render.ts', async (original) => ({
   FrameRenderer: class {
     draw = draw;
     relayoutOverlay = () => {};
+    dispose = () => {};
   },
 }));
 

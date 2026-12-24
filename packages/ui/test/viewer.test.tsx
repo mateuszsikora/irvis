@@ -24,6 +24,7 @@ vi.mock('../src/render.ts', async (original) => ({
   FrameRenderer: class {
     draw = draw;
     recordingFrame = recordingFrame;
+    dispose = () => {};
     constructor(
       _canvas: unknown,
       _scale: unknown,
@@ -312,6 +313,7 @@ describe('Viewer', () => {
       profile.videoModes[0],
       expect.objectContaining({ palette: 'rainbow' }),
       { mode: 'temperature', start: '0/1/0' },
+      { rendering: 'clear', contours: 0 },
     );
   });
 });

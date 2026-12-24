@@ -93,6 +93,17 @@ Run `node packages/media/test/browser.mjs` from the repository root after `npx p
 
 The media browser test also opens a two-frame file with a recorded correction change, adds measurements across forward/backward seeks, edits and deletes the selected point, and verifies distinct IDs and temperature readouts without duplicate React keys.
 
+## Sharp on a graphics device
+
+```sh
+npx playwright install chromium webkit
+npm run test:gpu
+```
+
+jsdom has no WebGL, so `npm test` cannot see what the [Sharp](../features/ui-technical.md#sharp-and-contours) shader draws. `packages/ui/test/gpu/sharp.integration.mjs` runs the real `SharpRenderer` in headless Chromium and WebKit and reads the canvas back: the place of every pixel in all rotations and mirrorings, palette colours, blocks, missing values, a highlighted area, the place and width of contours in °C, °F and K, and that noise gives no lines in Difference where nothing changed. It also mounts the `Viewer`, compares screenshots of Clear and Sharp at Scale 50%, Fit and 200% at one and two device pixels per CSS pixel, takes the graphics context away, and requires a median below 40 ms for a frame at 3024 × 1890. Screenshots and `times.json` go to `.context/gpu/`.
+
+It needs a computer with a graphics processor, because Sharp refuses software rendering, so it is a separate Vitest suite that CI does not run. It takes about 20 seconds on an Apple M2 Pro. Playwright's WebKit is not Safari: check Safari by hand.
+
 ## Cross-runtime acceptance (#21)
 
 ```sh

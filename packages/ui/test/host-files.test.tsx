@@ -14,7 +14,9 @@ const media = vi.hoisted(() => ({
 }));
 vi.mock('../src/render.ts', async (original) => ({
   ...(await original<typeof import('../src/render.ts')>()),
-  FrameRenderer: class {},
+  FrameRenderer: class {
+    dispose = () => {};
+  },
 }));
 const snapshot = vi.hoisted(() => ({
   renderSnapshot: vi.fn(() => Promise.reject(new Error('no preview in tests'))),

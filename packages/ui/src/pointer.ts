@@ -39,19 +39,34 @@ export function imagePixel(
   const px = (client.x - box.left - (box.width - width * scale) / 2) / scale;
   const py = (client.y - box.top - (box.height - height * scale) / 2) / scale;
   if (!clamp && (px < 0 || py < 0 || px >= width || py >= height)) return null;
+  const at = imagePoint({ x: px, y: py }, image, orientation);
+  const pixel = (value: number, size: number) => Math.min(size - 1, Math.max(0, Math.floor(value)));
+  return { x: pixel(at.x, image.width), y: pixel(at.y, image.height), scale };
+}
+
+/**
+ * The point of the unrotated image that lies at `point` of the presented one,
+ * both in image pixels from the top-left corner: the inverse of `orientedPoint`.
+ */
+export function imagePoint(
+  point: { x: number; y: number },
+  image: { width: number; height: number },
+  orientation: Orientation,
+): { x: number; y: number } {
+  const quarter = orientation.rotation % 180 !== 0;
+  const width = quarter ? image.height : image.width;
+  const height = quarter ? image.width : image.height;
   // Undo translate → rotate → scale (mirror) of the presented canvas.
   const angle = (orientation.rotation * Math.PI) / 180;
   const cos = Math.round(Math.cos(angle)),
     sin = Math.round(Math.sin(angle));
-  const dx = px - width / 2,
-    dy = py - height / 2;
+  const dx = point.x - width / 2,
+    dy = point.y - height / 2;
   let x = dx * cos + dy * sin,
     y = -dx * sin + dy * cos;
   if (orientation.mirrorX) x = -x;
   if (orientation.mirrorY) y = -y;
-  const pixel = (value: number, size: number) =>
-    Math.min(size - 1, Math.max(0, Math.floor(value + size / 2)));
-  return { x: pixel(x, image.width), y: pixel(y, image.height), scale };
+  return { x: x + image.width / 2, y: y + image.height / 2 };
 }
 
 /**

@@ -7,6 +7,15 @@ import {
 } from './measurements.ts';
 import { drawOverlay, type Overlay } from './overlay.ts';
 import {
+  contourLevels,
+  noiseGain,
+  PIXEL,
+  SharpRenderer,
+  type ContourStep,
+  type SharpFrame,
+  type SharpPlacement,
+} from './sharp.ts';
+import {
   autoRange,
   exportSnapshot,
   type JsonValue,
@@ -26,6 +35,7 @@ import {
   differenceLimit,
   differenceRange,
   isothermMask,
+  measureFrame,
   raisePeaks,
   type AlarmState,
   type CelsiusImage,
@@ -52,7 +62,6 @@ export interface ViewSettings {
   rotation: number;
   mirrorX: boolean;
   mirrorY: boolean;
-  smooth: boolean;
   uncertain: boolean;
   gain: string;
   analysis?: AnalysisSettings;
@@ -83,6 +92,21 @@ export interface Colours {
 }
 
 const TEMPERATURE: Colours = { mode: 'temperature', start: '' };
+
+/** How the image's pixels become the screen's. */
+export type Rendering = 'clear' | 'smooth' | 'sharp';
+
+/**
+ * What only the screen shows. Passed to `draw` beside `ViewSettings` for the
+ * same reason as `Colours`: photos, recordings and exports never depend on it.
+ */
+export interface Display {
+  rendering: Rendering;
+  /** Drawn in Sharp only. */
+  contours: ContourStep;
+}
+
+export const initialDisplay: Display = { rendering: 'clear', contours: 0 };
 
 /** Shown when Difference has nothing to colour although the frame has readings. */
 export const NO_DIFFERENCE =
@@ -126,7 +150,6 @@ export const initialSettings: ViewSettings = {
   rotation: 0,
   mirrorX: false,
   mirrorY: false,
-  smooth: false,
   uncertain: false,
   gain: 'high',
   analysis: initialAnalysis,
@@ -172,10 +195,17 @@ export class FrameRenderer {
   private bounds: HTMLElement;
   private warning: HTMLElement;
   private overlay: HTMLCanvasElement | undefined;
+  private onSharpStopped: ((message: string) => void) | undefined;
+  /** The Sharp picture of the last frame; null when it has none or another rendering is on. */
+  private sharpFrame: SharpFrame | null = null;
+  private sharp: { canvas: HTMLCanvasElement; renderer: SharpRenderer } | null = null;
+  /** Sharp failed and is not tried again until another rendering has been chosen. */
+  private sharpFailed = false;
   /**
    * `canvas` gets the picture at the image's own resolution. `overlay`, when
    * given, is a canvas laid over it on screen, where `redrawOverlay` draws the
-   * measurements at screen resolution.
+   * measurements at screen resolution; Sharp needs it too. `onSharpStopped`
+   * hears why Sharp did not start or stopped; Clear is then on screen.
    */
   constructor(
     canvas: HTMLCanvasElement,
@@ -185,8 +215,10 @@ export class FrameRenderer {
     readouts?: HTMLElement,
     onAlarm?: (active: boolean) => void,
     overlay?: HTMLCanvasElement,
+    onSharpStopped?: (message: string) => void,
   ) {
     this.overlay = overlay;
+    this.onSharpStopped = onSharpStopped;
     this.readouts = readouts;
     this.onAlarm = onAlarm;
     this.canvas = canvas;
@@ -233,9 +265,13 @@ export class FrameRenderer {
     mode: VideoMode,
     settings: ViewSettings,
     colours: Colours = TEMPERATURE,
+    display: Display = initialDisplay,
   ): Reading[] | null {
     this.recorded = null;
     this.marks = null;
+    this.sharpFrame = null;
+    if (display.rendering !== 'sharp') this.sharpFailed = false;
+    this.canvas.style.imageRendering = display.rendering === 'smooth' ? 'auto' : 'pixelated';
     if (settings.alarmGeneration !== this.alarmGeneration) {
       this.alarmState = null;
       this.alarmGeneration = settings.alarmGeneration;
@@ -379,6 +415,7 @@ export class FrameRenderer {
       ? [CAMERA_CORRECTION_UNKNOWN, readingsWarning].filter(Boolean).join(' ')
       : readingsWarning;
     const rgba = renderPalette(shown, range, settings.palette);
+    const kinds = new Uint8Array(shown.length).fill(PIXEL.palette);
     if (analysis?.isotherm) {
       const above: Isotherm = {
         kind: 'above',
@@ -386,11 +423,12 @@ export class FrameRenderer {
         color: [255, 0, 0],
       };
       paintIsotherms(rgba, celsius, decoded.uncertain, [above]);
-      // A pixel without a difference is transparent, but its temperature can be above.
-      if (difference)
-        isothermMask(celsius, decoded.uncertain, above).forEach((inside, i) => {
-          if (inside) rgba[i * 4 + 3] = 255;
-        });
+      isothermMask(celsius, decoded.uncertain, above).forEach((inside, i) => {
+        if (!inside) return;
+        kinds[i] = PIXEL.block;
+        // A pixel without a difference is transparent, but its temperature can be above.
+        rgba[i * 4 + 3] = 255;
+      });
     }
     const selected = analysis?.objects.find((o) => o.id === analysis.selected && o.kind === 'Area');
     if (analysis?.highlight && selected) {
@@ -399,16 +437,19 @@ export class FrameRenderer {
       for (let y = 0; y < image.height; y++)
         for (let x = 0; x < image.width; x++) {
           if (x < area.x || x >= area.x + area.width || y < area.y || y >= area.y + area.height) {
-            const i = (y * image.width + x) * 4;
-            rgba.set(grey.subarray(i, i + 4), i);
+            const i = y * image.width + x;
+            rgba.set(grey.subarray(i * 4, i * 4 + 4), i * 4);
+            kinds[i] = PIXEL.grey;
           }
         }
     }
     if (settings.uncertain)
       for (let i = 0; i < shown.length; i++) {
         // Compared values mark the pixels without one: a peak may be older than an uncertain reading.
-        if (compared ? !Number.isFinite(compared[i]) : decoded.uncertain?.[i])
+        if (compared ? !Number.isFinite(compared[i]) : decoded.uncertain?.[i]) {
           rgba.set([255, 0, 255, 255], i * 4);
+          kinds[i] = PIXEL.block;
+        }
       }
     this.source.width = decoded.width;
     this.source.height = decoded.height;
@@ -436,6 +477,30 @@ export class FrameRenderer {
           selected: m.object !== undefined && m.object === analysis.selected,
         })),
       };
+    if (display.rendering === 'sharp' && !this.sharpFailed) {
+      // The profile's noise is that of readings of a black body.
+      const correction = correctionUnknown
+        ? null
+        : (analysis?.correction ?? (frameState ? settingsFromCamera(frameState) : null));
+      const gain = correction ? noiseGain(correction, measureFrame(image).mean) : 1;
+      this.sharpFrame = {
+        width: image.width,
+        height: image.height,
+        values: shown,
+        kinds,
+        rgba,
+        range,
+        palette: settings.palette,
+        orientation: {
+          rotation: settings.rotation,
+          mirrorX: settings.mirrorX,
+          mirrorY: settings.mirrorY,
+        },
+        contours: contourLevels(display.contours, analysis?.unit ?? 'C', difference),
+        // Both frames of a difference have noise.
+        noise: (profile.sensor.netd?.kelvin ?? 0) * gain * (difference ? Math.SQRT2 : 1),
+      };
+    }
     this.present(decoded.width, decoded.height, settings);
     this.redrawOverlay();
     this.scale.width = 256;
@@ -516,20 +581,77 @@ export class FrameRenderer {
     this.alarmState = null;
     this.onAlarm?.(false);
   }
-  /** Draws the source canvas onto the visible one, rotated, mirrored and smoothed as set. */
+  /** Draws the source canvas onto the visible one, rotated and mirrored as set. */
   private present(width: number, height: number, settings: ViewSettings) {
     const quarter = settings.rotation % 180 !== 0;
     this.canvas.width = quarter ? height : width;
     this.canvas.height = quarter ? width : height;
     const ctx = this.canvas.getContext('2d');
     if (ctx) {
-      ctx.imageSmoothingEnabled = settings.smooth;
+      ctx.imageSmoothingEnabled = false;
       ctx.translate(this.canvas.width / 2, this.canvas.height / 2);
       ctx.rotate((settings.rotation * Math.PI) / 180);
       ctx.scale(settings.mirrorX ? -1 : 1, settings.mirrorY ? -1 : 1);
       ctx.drawImage(this.source, -width / 2, -height / 2);
     }
-    this.canvas.style.imageRendering = settings.smooth ? 'auto' : 'pixelated';
+  }
+  /**
+   * Draws the last frame in Sharp on a canvas of its own, exactly where the
+   * overlay lies and below it. The picture in Clear stays under it, so there
+   * is one whenever Sharp has none, and it keeps the pointer. Without a frame
+   * to draw in Sharp it releases the graphics device.
+   */
+  private drawSharp(
+    overlay: HTMLCanvasElement,
+    layout: { width: number; height: number; placement: SharpPlacement },
+  ) {
+    const frame = this.sharpFrame;
+    if (!frame) {
+      this.stopSharp();
+      return;
+    }
+    try {
+      this.sharp ??= this.startSharp(overlay);
+      const { canvas, renderer } = this.sharp;
+      const { left, top, width, height } = overlay.style;
+      Object.assign(canvas.style, { left, top, width, height });
+      if (canvas.width !== layout.width) canvas.width = layout.width;
+      if (canvas.height !== layout.height) canvas.height = layout.height;
+      if (layout.width && layout.height && layout.placement.scale)
+        renderer.draw(frame, layout.placement);
+    } catch (e) {
+      this.failSharp(
+        `Sharp could not start: ${e instanceof Error ? e.message : String(e)} The view is back to Clear.`,
+      );
+    }
+  }
+  private startSharp(overlay: HTMLCanvasElement) {
+    // A new canvas each time: one whose context was released never gets another.
+    const canvas = document.createElement('canvas');
+    canvas.className = 'sharp-picture';
+    canvas.setAttribute('aria-hidden', 'true');
+    Object.assign(canvas.style, { position: 'absolute', pointerEvents: 'none', margin: '0' });
+    const renderer = new SharpRenderer(canvas, () =>
+      this.failSharp('Sharp stopped: the graphics device was lost. The view is back to Clear.'),
+    );
+    overlay.before(canvas);
+    return { canvas, renderer };
+  }
+  private failSharp(message: string) {
+    this.stopSharp();
+    this.sharpFrame = null;
+    this.sharpFailed = true;
+    this.onSharpStopped?.(message);
+  }
+  private stopSharp() {
+    this.sharp?.renderer.dispose();
+    this.sharp?.canvas.remove();
+    this.sharp = null;
+  }
+  /** Releases what Sharp holds on the graphics device; the last call to the renderer. */
+  dispose() {
+    this.sharpFrame = null;
+    this.stopSharp();
   }
   /**
    * Where the overlay canvas goes, measured from the page: the part of the
@@ -607,9 +729,9 @@ export class FrameRenderer {
     this.redrawOverlay();
   }
   /**
-   * Draws the last frame's measurements on the overlay canvas, over the
-   * picture as the page lays it out, at the screen's device pixels; see
-   * `measureOverlay`. Runs after every draw.
+   * Draws the last frame in Sharp, when that is on, and its measurements on
+   * the overlay canvas, over the picture as the page lays it out, at the
+   * screen's device pixels; see `measureOverlay`. Runs after every draw.
    */
   redrawOverlay() {
     const overlay = this.overlay;
@@ -623,6 +745,7 @@ export class FrameRenderer {
     )
       this.measureOverlay(overlay, parent);
     const layout = this.layout!;
+    this.drawSharp(overlay, layout);
     if (!layout.width || !layout.height) return;
     const ctx = overlay.getContext('2d');
     if (!ctx) return;

@@ -187,17 +187,17 @@ describe('integrity', () => {
   });
 
   it('invariant without test fails', () => {
-    repo.append('docs/invariants.md', '\n- **99.** No test enforces this.\n');
-    repo.integrityFails('invariant 99 names no test');
+    repo.append('docs/invariants.md', '\n- **9999.** No test enforces this.\n');
+    repo.integrityFails('invariant 9999 names no test');
   });
 
   it('invariant with missing test fails', () => {
     repo.append(
       'docs/invariants.md',
-      '\n- **99.** A rule.\n  - `tools/docs-check/test/rules.test.ts::rules::nope`\n',
+      '\n- **9999.** A rule.\n  - `tools/docs-check/test/rules.test.ts::rules::nope`\n',
     );
     repo.integrityFails(
-      'invariant 99: tools/docs-check/test/rules.test.ts::rules::nope: ' +
+      'invariant 9999: tools/docs-check/test/rules.test.ts::rules::nope: ' +
         'no it("nope") or test("nope") in tools/docs-check/test/rules.test.ts',
     );
   });
@@ -205,7 +205,7 @@ describe('integrity', () => {
   it('struck invariant needs no test', () => {
     repo.append(
       'docs/invariants.md',
-      '\n- **99.** ~~A retired rule.~~ Retired because it stopped holding.\n',
+      '\n- **9999.** ~~A retired rule.~~ Retired because it stopped holding.\n',
     );
     repo.passes();
   });
@@ -243,7 +243,7 @@ describe("encodeYUYV", () => {
   });
 
   function addId(testId: string): void {
-    repo.append('docs/invariants.md', `\n- **99.** A rule.\n  - \`${SPEC}::${testId}\`\n`);
+    repo.append('docs/invariants.md', `\n- **9999.** A rule.\n  - \`${SPEC}::${testId}\`\n`);
   }
 
   it('vitest id passes', () => {
@@ -282,7 +282,7 @@ describe("encodeYUYV", () => {
       repo.integrityFails(`no it("${name}") or test("${name}")`);
       repo.replace(
         'docs/invariants.md',
-        `\n- **99.** A rule.\n  - \`${SPEC}::decodeYUYV::${name}\`\n`,
+        `\n- **9999.** A rule.\n  - \`${SPEC}::decodeYUYV::${name}\`\n`,
         '',
       );
     }

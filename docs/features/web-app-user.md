@@ -29,6 +29,7 @@ Some features need more than the minimum:
 
 - MP4 export of a recording with microphone audio needs WebCodecs `AudioEncoder` with AAC. Safari has `AudioEncoder` from version 26. Chrome 157 on macOS reports AAC as supported (`AudioEncoder.isConfigSupported` with `mp4a.40.2`, 44.1 kHz, mono, 128 kbit/s, checked in headless Chrome on 2026-11-17); a full export with audio was not run in it. Chrome and Edge elsewhere have not been checked. Where AAC encoding is missing, the export fails; it does not fall back to an MP4 without audio. MP4 export without audio needs `VideoEncoder` with H.264 (Chrome and Edge 94, Safari 16.4).
 - Choosing where a recording is saved needs `showSaveFilePicker`, which only Chrome and Edge have; other browsers download the file instead.
+- [Sharp rendering and contour lines](ui-user.md#sharp-and-contour-lines) need WebGL 2 on a graphics processor. Every browser version in the table has WebGL 2 (Chrome 56, Edge 79, Safari 15), but it is missing where the browser has turned hardware acceleration off or does not trust the graphics driver. Sharp is then disabled; Clear and Smooth work everywhere.
 - Camera access needs HTTPS or localhost.
 
 Even in a supported browser, the web version shows less than the desktop app: temperatures are rebuilt from the 4:2:0 video frames the browser delivers instead of read exactly ([browser diagnostics](backend-browser-user.md)), readings assume high gain until you declare the camera mode ([viewer](ui-user.md#declare-the-browser-camera-mode)), and camera commands are available only in the desktop app.

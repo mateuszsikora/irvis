@@ -29,7 +29,8 @@
     "ffmpeg:build": "bash apps/desktop/ffmpeg/build.sh",
     "ffmpeg:verify": "node apps/desktop/ffmpeg/verify.mjs",
     "package:desktop": "npm run build && npm run package --workspace @irvis/desktop --",
-    "test:parity": "vitest run --config packages/ui/test/parity/vitest.config.mjs"
+    "test:parity": "vitest run --config packages/ui/test/parity/vitest.config.mjs",
+    "test:gpu": "vitest run --config packages/ui/test/gpu/vitest.config.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

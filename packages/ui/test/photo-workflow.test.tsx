@@ -10,6 +10,7 @@ vi.mock('../src/render.ts', async (original) => ({
     draw = draw;
     captureSnapshot = capture;
     exportFrame = vi.fn();
+    dispose = () => {};
   },
 }));
 afterEach(() => {
