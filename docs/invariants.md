@@ -397,3 +397,23 @@ Invariants 1 to 14 belong to the documentation contract, 15 to 17 to the archite
   - `packages/ui/test/readings-chart-viewer.test.tsx::readings chart in the viewer::never gives a new measurement the name, and so the line, of a deleted one in a session`
   - `packages/ui/test/readings-chart-viewer.test.tsx::readings chart in the viewer::counts the measurements a recording brings, so a new one does not take the line of a deleted one`
   - `packages/ui/test/readings-chart-viewer.test.tsx::readings chart in the viewer::counts the measurements that Start brings back to the camera`
+- **94.** Difference and Peak hold use certain readings only: a pixel uncertain now or in the reference has no difference, and a pixel has no peak before its first certain reading. The range of a difference is symmetric around zero, with zero at palette entry 128, and at least ten times the profile's NETD on each side.
+  - `packages/core/src/analysis/compare.test.ts::compared readings::subtracts the reference, with no value where either reading does not count`
+  - `packages/core/src/analysis/compare.test.ts::compared readings::holds the highest certain reading, with no value before the first one`
+  - `packages/core/src/analysis/compare.test.ts::compared readings::fits the largest change symmetrically, with no change in the middle of the palette`
+  - `packages/core/src/analysis/compare.test.ts::compared readings::keeps the range at least ten times the measured NETD wide on each side`
+  - `packages/ui/test/colours.test.ts::colour modes::gives no difference to a pixel uncertain now or in the reference`
+- **95.** Difference and Peak hold change only the colours of the picture: readings, their chart, alarm, isotherm, photos and recording frames are the same as in Temperature, photos and recordings open in Temperature, and exports are drawn in it.
+  - `packages/ui/test/colours.test.ts::colour modes::keeps readings, alarm, isotherm, photos and recording frames the same in every mode`
+  - `packages/ui/test/colour-modes.test.tsx::colour mode controls::open a photo in Temperature, with the other modes unavailable until Start`
+  - `packages/ui/test/colour-modes.test.tsx::colour mode controls::open a recording in Temperature and start again when it moves to another time, not on Stop`
+  - `packages/ui/test/colour-modes.test.tsx::colour mode controls::export an MP4 in Temperature whatever is on screen`
+- **96.** The reference and the peaks start again from the next frame after every change other than the scene that can move the readings, except a shutter calibration, which the camera does not report, and after no change of display or measurements, nor Stop.
+  - `packages/ui/test/colours.test.ts::a new reference and new peaks::start with a new start value, camera profile, video mode or frame size`
+  - `packages/ui/test/colours.test.ts::a new reference and new peaks::start after a change of host correction`
+  - `packages/ui/test/colours.test.ts::a new reference and new peaks::start after a change of the camera's emissivity, reflected temperature, other correction or gain`
+  - `packages/ui/test/colours.test.ts::a new reference and new peaks::start after a change of the declared gain of a live frame, and after a frame without readings`
+  - `packages/ui/test/colours.test.ts::a new reference and new peaks::do not start because of the camera's internal temperature, its palette or a command that changed nothing`
+  - `packages/ui/test/colours.test.ts::a new reference and new peaks::do not start because of palette, unit, orientation, smoothing, measurements or Stop`
+  - `packages/ui/test/colour-modes.test.tsx::colour mode controls::keep the reference on Stop and start again with the next session`
+  - `packages/backend-replay/test/player.test.ts::recording player::counts moves to another time before their frame arrives, and not frames played in order`

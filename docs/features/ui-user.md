@@ -16,13 +16,35 @@ Below the display toolbar sit three cards. **Readings** holds the `Track min`, `
 
 ## Watch a mode without temperature data
 
-Choose a mode ending with `· image only` in Video mode and press Start to see what the camera sends, in its own colours: for example the TOOLTOP T7's 256 × 192 mode, or a webcam. The image shows `IMAGE ONLY` and its size above it. Orientation, Scale and Clear or Smooth work as usual; measurements, palettes, the temperature range, alarms, photos and recordings are unavailable, and the View settings panel says so under `Image only`. Camera commands stay for a mode the camera profile lists, such as the T7's 256 × 192, but not for another camera's mode. Choose a mode without `· image only` to see temperatures again.
+Choose a mode ending with `· image only` in Video mode and press Start to see what the camera sends, in its own colours: for example the TOOLTOP T7's 256 × 192 mode, or a webcam. The image shows `IMAGE ONLY` and its size above it. Orientation, Scale and Clear or Smooth work as usual; measurements, palettes, Difference and Peak hold, the temperature range, alarms, photos and recordings are unavailable, and the View settings panel says so under `Image only`. Camera commands stay for a mode the camera profile lists, such as the T7's 256 × 192, but not for another camera's mode. Choose a mode without `· image only` to see temperatures again.
 
 ## Adjust the image
 
 Choose a palette swatch in the View settings panel: Iron (default), White Hot, Black Hot, Rainbow, Red Hot, Cold Blue, Inferno, Magma, Plasma, Viridis or Turbo. All eleven previews are visible without opening a menu. Inferno, Magma, Plasma and Viridis get evenly brighter with temperature: equal temperature steps look equal, and the image stays readable with colour blindness and in a greyscale print. Turbo shows more distinct colours, but it is brightest in the middle of the range, so in greyscale hot and cold look alike. Automatic range follows certain scene extrema. Lock scale holds the current bounds while the scene changes. Manual mode offers lower and upper bounds in °C; Apply bounds accepts only finite, ordered bounds. Invalid input leaves the last applied range intact. The colour bar and its labels show the applied range.
 
 Clear (default) uses nearest-neighbour scaling; Smooth uses browser interpolation. These are independent rendering choices, not a reproduction of the vendor's unknown TisoView algorithm. Scale offers 50%, Fit (default) and 200%, with scrolling for large images. Rotation offers 0°, 90°, 180° and 270°. Both mirror axes are independent. Lock orientation disables rotation changes: desktop/browser windows have no Android device-orientation tracking, so this locks the selected image angle instead. Uncertain pixels marks them in magenta; off by default.
+
+## See what changed, or how hot each spot got
+
+The buttons below the image choose what its colours mean:
+
+- **Temperature** (default): each pixel's temperature now.
+- **Difference**: how much each pixel has warmed or cooled since a reference frame. The frame on screen when you turn the mode on is the reference; **Take new reference** takes the current one instead.
+- **Peak hold**: the highest temperature each pixel has had since you turned the mode on, which shows where a hot spot has been. **Restart peaks** starts again from the current frame.
+
+While Difference or Peak hold is on, its name stands in an orange frame above the image.
+
+In Difference, no change always has the middle colour of the palette, warmer is towards its hot end and colder towards its cold end. The colour bar shows the change in the chosen unit with a sign, for example `-5.0 °C — +5.0 °C`, which is `-9.0 °F — +9.0 °F`. The range fits the largest change in the image, but is never narrower than ten times the camera's measured noise in each direction, ±0.75 °C for the InfiRay P2 Pro (shown as `-0.8 °C — +0.8 °C`), so that noise alone does not fill the palette. That noise was measured in high gain; noise in low gain has not been measured. Difference does not use the manual range or Lock scale: View settings hides them, and they are back unchanged in the other modes. Peak hold uses the automatic, manual or locked range as Temperature does; its automatic range follows the peaks.
+
+Only the colours of the image change. Readings and their chart, markers, labels, the alarm and `Isotherm above threshold` always use the current temperatures. Photos and recordings made in any mode hold the same temperatures and open in Temperature, and PNG and MP4 exports show temperatures.
+
+The reference and the peaks start again by themselves from the next frame when something other than the scene changes the readings: a new Start, another source, camera profile or video mode, host correction, the camera's own emissivity, reflected temperature or other correction, the camera's gain or Declared gain, and moving a recording to another time. The palette, unit, orientation and measurements do not start them again, and neither does Stop, so you can stop and look at the result.
+
+**Shutter calibration:** a camera closes its shutter now and then to calibrate itself (NUC), and that can shift all its readings at once. irvis cannot tell such a shift from a real change, so it appears in Difference as warming or cooling of the whole image, and can stay in Peak hold. Take a new reference or restart the peaks after it.
+
+Uncertain readings never enter the reference or a peak. A pixel that is uncertain now or was in the reference has no difference, and a pixel has no peak until its first certain reading; such pixels show the dark background, or magenta with **Uncertain pixels** on. When no pixel has a difference, the viewer says `No pixel has a certain reading both now and in the reference frame. Take a new reference.`
+
+Both modes work with a live camera, the demo and a playing recording. Opening a recording or photo switches to Temperature. With a photo the two buttons are disabled (`Difference and Peak hold need more than one frame; a photo has one.`), and a video mode without temperature data does not have them. Peaks count the frames the viewer draws: while its window is hidden or minimised, it may draw none and miss a peak. A recording played fast, for example at 4×, skips frames too, so a short peak can be missing; play it at 1× to miss the fewest.
 
 ## Declare the browser camera mode
 

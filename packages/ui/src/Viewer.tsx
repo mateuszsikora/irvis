@@ -42,7 +42,19 @@ import {
   type ViewStateValues,
 } from '@irvis/core';
 import { Icon } from './Icon.tsx';
-import { FrameRenderer, initialSettings, type ViewSettings } from './render.ts';
+import {
+  FrameRenderer,
+  initialSettings,
+  type ColourMode,
+  type Colours,
+  type ViewSettings,
+} from './render.ts';
+
+const COLOUR_MODES: readonly { mode: ColourMode; label: string }[] = [
+  { mode: 'temperature', label: 'Temperature' },
+  { mode: 'difference', label: 'Difference' },
+  { mode: 'peak', label: 'Peak hold' },
+];
 
 export interface ViewerProps {
   /** The host's libraries and how it saves a copy for the user. */
@@ -86,6 +98,17 @@ export function Viewer({
   const [upper, setUpper] = useState('40');
   const [zoom, setZoom] = useState('1');
   const [settings, setSettings] = useState<ViewSettings>(initialSettings);
+  // Outside ViewSettings, which exports copy. The drawing loop reads the ref, so
+  // that a photo or recording is never drawn in the mode of the view before it.
+  const [colourMode, setColourMode] = useState<ColourMode>('temperature');
+  const colours = useRef<Colours>({ mode: 'temperature', start: '0' });
+  /** Colours by `mode`, with a new reference or new peaks from the frame drawn next. */
+  function startColours(mode: ColourMode) {
+    colours.current = { mode, start: String(Number(colours.current.start) + 1) };
+    setColourMode(mode);
+  }
+  // A photo is open: one frame, with nothing to compare it with.
+  const [still, setStill] = useState(false);
   const playbackCorrectionOverride = useRef(false);
   const playbackRef = useRef<RecordingPlayer | null>(null);
   const rendererRef = useRef<FrameRenderer | null>(null);
@@ -237,6 +260,8 @@ export function Viewer({
       playbackRef.current?.close();
       playbackRef.current = null;
       if (token !== photoGeneration.current) return;
+      startColours('temperature');
+      setStill(true);
       latest.current = {
         frame: { kind: 'thermal', frame },
         captureMetadata: {
@@ -245,6 +270,7 @@ export function Viewer({
           path: reader.header.path,
         },
         generation: generation.current,
+        opening: generation.current,
         mode: profile.videoModes.find((m) => m.layout)!,
         source: null,
       };
@@ -267,7 +293,11 @@ export function Viewer({
     frame: RawFrame;
     mode: VideoMode;
     generation: number;
+    /** The opened session, photo or recording: `generation` when it was opened, which Stop leaves. */
+    opening: number;
     receivedAt?: number;
+    /** `PlayerViewState.jumps` of a recording's frame. */
+    jumps?: number;
     captureMetadata?: Pick<SnapshotOptions, 'profile' | 'fps' | 'path'>;
     /** The session or recording the frame is from, for the readings chart; null for a photo. */
     source: object | null;
@@ -327,19 +357,32 @@ export function Viewer({
     watchDensity();
     let previousFrame = latest.current;
     let previousSettings = current.current;
+    let previousColours = colours.current;
     let request = 0;
     const draw = () => {
       const value = latest.current;
-      if (value && (value !== previousFrame || previousSettings !== current.current)) {
+      if (
+        value &&
+        (value !== previousFrame ||
+          previousSettings !== current.current ||
+          previousColours !== colours.current)
+      ) {
+        const { mode, start } = colours.current;
         // A frame that cannot be drawn has no readings: a gap in the chart.
         let readings: Reading[] | null = [];
         try {
-          readings = renderer.draw(value.frame, profile, value.mode, {
-            ...current.current,
-            alarmGeneration: value.generation,
-            ...(value.receivedAt === undefined ? {} : { receivedAt: value.receivedAt }),
-            ...(value.captureMetadata ? { captureMetadata: value.captureMetadata } : {}),
-          });
+          readings = renderer.draw(
+            value.frame,
+            profile,
+            value.mode,
+            {
+              ...current.current,
+              alarmGeneration: value.generation,
+              ...(value.receivedAt === undefined ? {} : { receivedAt: value.receivedAt }),
+              ...(value.captureMetadata ? { captureMetadata: value.captureMetadata } : {}),
+            },
+            { mode, start: `${start}/${value.opening}/${value.jumps ?? 0}` },
+          );
         } catch (e) {
           setTriggered(false);
           if (readouts.current) readouts.current.textContent = 'Readings unavailable';
@@ -355,6 +398,7 @@ export function Viewer({
         else chart.clear();
         previousFrame = value;
         previousSettings = current.current;
+        previousColours = colours.current;
       }
       chart.draw(current.current.analysis!.unit);
       request = requestAnimationFrame(draw);
@@ -390,6 +434,7 @@ export function Viewer({
         frame,
         mode: session.mode,
         generation: token,
+        opening: token,
         receivedAt: performance.now(),
         source: session,
       };
@@ -414,6 +459,7 @@ export function Viewer({
     playbackRef.current = null;
     photoGeneration.current++;
     setPhotoName('');
+    setStill(false);
     setPhotoError('');
     setTriggered(false);
     chartRef.current?.clear();
@@ -653,6 +699,11 @@ export function Viewer({
                   ? `${viewMode.width} × ${viewMode.height}`
                   : `${profile.sensor.width} × ${profile.sensor.height}`}
               </span>
+              {colourMode !== 'temperature' && !imageView && (
+                <strong className="colour-mode-badge">
+                  {COLOUR_MODES.find(({ mode }) => mode === colourMode)?.label}
+                </strong>
+              )}
               <span>
                 {settings.smooth ? 'Smooth' : 'Clear'} · {settings.rotation}°
               </span>
@@ -716,17 +767,25 @@ export function Viewer({
             </div>
             {/* Hidden, not removed: the renderer holds these elements from its mount. */}
             <div className="scale-strip" hidden={imageView}>
-              <canvas ref={scale} aria-label="Temperature scale" className="temperature-scale" />
+              <canvas
+                ref={scale}
+                aria-label={
+                  colourMode === 'difference' ? 'Temperature difference scale' : 'Temperature scale'
+                }
+                className="temperature-scale"
+              />
               <div className="scale-caption">
                 <output ref={bounds} aria-label="Colour bounds">
                   Waiting for frames
                 </output>
                 <span>
-                  {settings.locked
-                    ? 'Locked scale'
-                    : rangeMode === 'manual'
-                      ? 'Manual range'
-                      : 'Auto range'}{' '}
+                  {colourMode === 'difference'
+                    ? 'Symmetric range'
+                    : settings.locked
+                      ? 'Locked scale'
+                      : rangeMode === 'manual'
+                        ? 'Manual range'
+                        : 'Auto range'}{' '}
                   · {unitSymbol(settings.analysis!.unit)}
                 </span>
               </div>
@@ -748,6 +807,34 @@ export function Viewer({
             </p>
           )}
           <p ref={warning} className="notice" role="status" />
+          {!imageView && (
+            <div className="colour-toolbar">
+              <div className="segmented" role="group" aria-label="Colours show">
+                {COLOUR_MODES.map(({ mode, label }) => (
+                  <button
+                    key={mode}
+                    aria-pressed={colourMode === mode}
+                    disabled={still && mode !== 'temperature'}
+                    onClick={() => {
+                      if (mode !== colourMode) startColours(mode);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {colourMode !== 'temperature' && (
+                <button className="chip" onClick={() => startColours(colourMode)}>
+                  {colourMode === 'difference' ? 'Take new reference' : 'Restart peaks'}
+                </button>
+              )}
+              {still && (
+                <p className="panel-help">
+                  Difference and Peak hold need more than one frame; a photo has one.
+                </p>
+              )}
+            </div>
+          )}
           <div className="preview-toolbar">
             <label className="zoom-control">
               Scale
@@ -983,6 +1070,9 @@ export function Viewer({
               playbackRef.current = player;
               chartRef.current?.clear();
               photoGeneration.current++;
+              startColours('temperature');
+              setStill(false);
+              const opening = generation.current;
               setPhotoName('Recording');
               setError('');
               playbackCorrectionOverride.current = false;
@@ -1004,6 +1094,8 @@ export function Viewer({
                   frame: { kind: 'thermal', frame },
                   mode: profile.videoModes.find((m) => m.layout)!,
                   generation: generation.current,
+                  opening,
+                  jumps: player.viewState.getSnapshot().jumps,
                   captureMetadata: {
                     profile: player.reader.header.profile,
                     fps: player.reader.header.fps,
@@ -1084,63 +1176,76 @@ export function Viewer({
                   <h3>Temperature range</h3>
                   <span>°C</span>
                 </div>
-                <div className="segmented full-width" role="group" aria-label="Range mode">
-                  {['auto', 'manual'].map((value) => (
-                    <button
-                      key={value}
-                      aria-pressed={rangeMode === value}
-                      onClick={() => {
-                        setRangeMode(value);
-                        if (value === 'auto') update({ range: null });
-                        else if (!invalid) update({ range });
-                      }}
-                    >
-                      {value === 'auto' ? 'Automatic' : 'Manual'}
-                    </button>
-                  ))}
-                </div>
-                {rangeMode === 'manual' ? (
-                  <div className="manual-range">
-                    <label>
-                      Lower bound (°C)
-                      <input
-                        type="number"
-                        value={lower}
-                        onChange={(e) => setLower(e.target.value)}
-                      />
-                    </label>
-                    <label>
-                      Upper bound (°C)
-                      <input
-                        type="number"
-                        value={upper}
-                        onChange={(e) => setUpper(e.target.value)}
-                      />
-                    </label>
-                    <button
-                      className="apply-button"
-                      disabled={invalid}
-                      onClick={() => update({ range })}
-                    >
-                      Apply bounds
-                    </button>
-                    {invalid && (
-                      <p role="alert">
-                        Lower bound must be below upper bound; both must be finite.
+                {colourMode === 'difference' ? (
+                  <p className="setting-help">
+                    Difference has its own range, symmetric around zero. The range and Lock scale
+                    you set apply again in Temperature and Peak hold.
+                  </p>
+                ) : (
+                  <>
+                    <div className="segmented full-width" role="group" aria-label="Range mode">
+                      {['auto', 'manual'].map((value) => (
+                        <button
+                          key={value}
+                          aria-pressed={rangeMode === value}
+                          onClick={() => {
+                            setRangeMode(value);
+                            if (value === 'auto') update({ range: null });
+                            else if (!invalid) update({ range });
+                          }}
+                        >
+                          {value === 'auto' ? 'Automatic' : 'Manual'}
+                        </button>
+                      ))}
+                    </div>
+                    {rangeMode === 'manual' ? (
+                      <div className="manual-range">
+                        <label>
+                          Lower bound (°C)
+                          <input
+                            type="number"
+                            value={lower}
+                            onChange={(e) => setLower(e.target.value)}
+                          />
+                        </label>
+                        <label>
+                          Upper bound (°C)
+                          <input
+                            type="number"
+                            value={upper}
+                            onChange={(e) => setUpper(e.target.value)}
+                          />
+                        </label>
+                        <button
+                          className="apply-button"
+                          disabled={invalid}
+                          onClick={() => update({ range })}
+                        >
+                          Apply bounds
+                        </button>
+                        {invalid && (
+                          <p role="alert">
+                            Lower bound must be below upper bound; both must be finite.
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="setting-help">
+                        {colourMode === 'peak'
+                          ? 'Colours follow the range of the peaks.'
+                          : 'Colours follow the scene’s temperature range.'}
                       </p>
                     )}
-                  </div>
-                ) : (
-                  <p className="setting-help">Colours follow the scene’s temperature range.</p>
+                    <label className="switch-label">
+                      <input
+                        type="checkbox"
+                        checked={settings.locked}
+                        onChange={(e) => update({ locked: e.target.checked })}
+                      />
+                      <span>Lock scale</span>
+                    </label>
+                  </>
                 )}
-                <label className="switch-label">
-                  <input
-                    type="checkbox"
-                    checked={settings.locked}
-                    onChange={(e) => update({ locked: e.target.checked })}
-                  />
-                  <span>Lock scale</span>
-                </label>
               </section>
             </>
           )}

@@ -4,6 +4,7 @@ import {
   celsiusDeltaToUnit,
   celsiusToUnit,
   formatTemperature,
+  formatTemperatureDifference,
   unitDeltaToCelsius,
   unitSymbol,
   unitToCelsius,
@@ -31,6 +32,20 @@ describe('temperature units', () => {
     expect(unitDeltaToCelsius(9, 'F')).toBe(5);
     expect(celsiusDeltaToUnit(-1.5, 'C')).toBe(-1.5);
     expect(unitDeltaToCelsius(-1.5, 'C')).toBe(-1.5);
+  });
+
+  it('format differences with a sign and without the shift between the scales', () => {
+    expect(formatTemperatureDifference(1, 'C')).toBe('+1.0 °C');
+    expect(formatTemperatureDifference(1, 'F')).toBe('+1.8 °F');
+    expect(formatTemperatureDifference(-1, 'F')).toBe('-1.8 °F');
+    expect(formatTemperatureDifference(-1, 'K')).toBe('-1.0 K');
+    expect(formatTemperatureDifference(0.04, 'C')).toBe('0.0 °C');
+    expect(formatTemperatureDifference(-0.04, 'C')).toBe('0.0 °C');
+    expect(formatTemperatureDifference(-0.04, 'C', 2)).toBe('-0.04 °C');
+    expect(formatTemperatureDifference(Number.NaN, 'C')).toBe('–');
+    expect(() => formatTemperatureDifference(1, 'C', 4)).toThrow(
+      'digits must be an integer from 0 to 3, not 4',
+    );
   });
 
   it('format readings with their symbol', () => {

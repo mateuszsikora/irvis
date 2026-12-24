@@ -77,6 +77,27 @@ describe('recording player', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(frame).toHaveBeenCalledTimes(1);
   });
+  it('counts moves to another time before their frame arrives, and not frames played in order', async () => {
+    const player = await openRecording(memoryByteSource(await fixture()));
+    const seen: [number, number][] = [];
+    player.frames.subscribe((frame) => {
+      seen.push([frame.timestamp, player.viewState.getSnapshot().jumps]);
+    });
+    player.setRate(10);
+    player.seek(0);
+    await vi.waitFor(() => expect(seen).toEqual([[5000, 1]]));
+    player.play();
+    await vi.waitFor(() => expect(seen.at(-1)).toEqual([5400, 1]));
+    await vi.waitFor(() => expect(player.viewState.getSnapshot().paused).toBe(true));
+    // From the end, Play goes back to the start.
+    player.play();
+    player.pause();
+    await vi.waitFor(() => expect(seen.at(-1)).toEqual([5000, 2]));
+    // The same frame again, after a move within it.
+    player.seek(10);
+    await vi.waitFor(() => expect(seen.at(-1)).toEqual([5000, 3]));
+    player.close();
+  });
   it('plays at the selected rate and pauses at the end', async () => {
     const player = await openRecording(memoryByteSource(await fixture()));
     player.setRate(10);

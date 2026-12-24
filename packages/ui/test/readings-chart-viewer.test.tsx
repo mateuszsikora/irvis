@@ -164,7 +164,7 @@ async function openPlayer(objects: Measurement[] = []) {
     setRate: vi.fn(),
     close: vi.fn(),
     viewState: {
-      getSnapshot: () => ({ position: 0, duration: 0, paused: true, rate: 1 }),
+      getSnapshot: () => ({ position: 0, duration: 0, paused: true, rate: 1, jumps: 0 }),
       subscribe: () => () => {},
     },
     recordedViewState: { subscribe: () => () => {} },

@@ -762,3 +762,25 @@ The readings show only the current values, so a user cannot see whether somethin
 The history knows a frame by its time. A redraw replaces the newest sample instead of being ignored, so a measurement added or moved while paused shows at the end of the chart as it does in the readings. The source is the session or the opened recording, not the generation that the alarm uses, because Stop starts a new generation while the same recording stays open.
 
 **Rejected:** a chart library, because the chart is a few lines on two axes and a dependency would have to be kept out of React's render path as well; measuring each frame again for the chart, because it doubles the work and can differ from the readings; sampling in the frame subscription, because the values exist only after correction and measurement in the renderer; the time of drawing as the time axis, because a paused or faster recording would show wrong times; repeating the eight colours, because measurements have no count limit and two lines would look the same.
+
+## Difference and Peak hold change only the colours of the live picture
+
+Status: decided (#80)
+
+The viewer can colour each pixel by its change since a reference frame or by its highest temperature so far. Both answer a question about the scene over time, but everything else in irvis is about one frame: a reading, an alarm, a photo. So the two modes replace only the values that go through the palette. Readings, their chart, markers, labels, the alarm and the isotherm keep the current temperatures, or the same number beside the image would mean different things in different modes and an alarm could sound for a temperature that is long gone. Photos and recordings store temperatures and, as their range, the one Temperature would show; they and the exports are always in Temperature. The mode is therefore an argument of `FrameRenderer.draw` beside `ViewSettings`, not a field in it: exports and gallery previews copy the settings and would otherwise carry the mode along.
+
+The reference and the peaks start again after every change that moves the readings of an unchanged scene (session, profile, video mode, frame size, gain, camera correction, host correction, a move in a recording), because such a change would look like one in the scene. The renderer finds out by comparing what the readings of each frame depend on, not by being told by each control: the camera's settings can also be changed by a command whose effect arrives some frames later, and by corrections stored in a recording. All values of the camera state count except the three known to say nothing about readings, so a correction added later starts them again by default; the opposite list would let it pass as a change in the scene. For a move in a recording the player counts moves (`PlayerViewState.jumps`), because timestamps cannot tell a short seek forward from fast playback.
+
+Lock scale turned on in Peak hold holds the bounds then on screen and keeps them in Temperature, since there is one Lock scale.
+
+A shutter calibration (NUC) can shift all readings and shows in Difference. The modes do not start again after one: the camera reports no NUC, and guessing it from the picture would sometimes discard a reference the user chose. The user takes a new one.
+
+**Rejected:** differences or peaks in readings, photos, recordings and exports, averaging, minimum hold and a separate palette for differences, all left out of #80; correcting the reference again with the new host correction instead of taking a new one, because it cannot be done for the camera's own correction and two rules would be harder to follow than one; collecting peaks from every received frame instead of the drawn ones, because each frame would have to be decoded and corrected twice, or queued without limit while the window is hidden.
+
+## The range of a difference is at least ten times the NETD
+
+Status: decided (#80)
+
+A difference is drawn from −m to m, so that no change always has the middle colour, entry 128 of 256. m is the largest change in the image, but at least 10 × the profile's measured NETD: 0.75 K for the InfiRay P2 Pro (0.0755 K, [how it was measured](#recording-defaults-use-twice-the-static-scene-noise)). The noise of a difference of two frames is √2 × NETD, and the largest of 49,152 normally distributed values (256 × 192 pixels) is on average 4.4 standard deviations, so noise alone reaches about 6.2 × NETD, 62 % of the way to the ends of the palette, and most pixels stay within a few entries of the middle. The NETD is a scene estimate in high gain; low gain has no measurement and uses the same limit. A profile without a NETD gets 1 K.
+
+**Rejected:** a limit of 6 to 7 × NETD, because noise in a still scene would then reach the ends of the palette, which the limit is there to prevent; a percentile instead of the largest change, because a small hot spot is what the user is looking for; a limit the user sets, until someone needs one.
