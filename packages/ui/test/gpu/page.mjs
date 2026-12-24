@@ -15,62 +15,68 @@ import { Viewer } from '../../src/Viewer.tsx';
 export function sharp({ frame, contours, size, placement }) {
   const canvas = Object.assign(globalThis.document.createElement('canvas'), size);
   const renderer = new SharpRenderer(canvas, () => {});
-  const count = frame.values.length;
-  renderer.draw(
-    {
-      range: { minCelsius: 0, maxCelsius: 100 },
-      palette: 'iron',
-      orientation: { rotation: 0, mirrorX: false, mirrorY: false },
-      ...frame,
-      values: Float64Array.from(frame.values, (v) => v ?? NaN),
-      kinds: Uint8Array.from(frame.kinds ?? new Array(count).fill(0)),
-      rgba: Uint8ClampedArray.from(frame.rgba ?? new Array(count * 4).fill(0)),
-      contours: contours ? contourLevels(...contours) : null,
-      noise: frame.noise ?? 0,
-    },
-    placement,
-  );
-  const copy = Object.assign(globalThis.document.createElement('canvas'), size);
-  const ctx = copy.getContext('2d');
-  ctx.drawImage(canvas, 0, 0);
-  renderer.dispose();
-  return Array.from(ctx.getImageData(0, 0, size.width, size.height).data);
+  try {
+    const count = frame.values.length;
+    renderer.draw(
+      {
+        range: { minCelsius: 0, maxCelsius: 100 },
+        palette: 'iron',
+        orientation: { rotation: 0, mirrorX: false, mirrorY: false },
+        ...frame,
+        values: Float64Array.from(frame.values, (v) => v ?? NaN),
+        kinds: Uint8Array.from(frame.kinds ?? new Array(count).fill(0)),
+        rgba: Uint8ClampedArray.from(frame.rgba ?? new Array(count * 4).fill(0)),
+        contours: contours ? contourLevels(...contours) : null,
+        noise: frame.noise ?? 0,
+      },
+      placement,
+    );
+    const copy = Object.assign(globalThis.document.createElement('canvas'), size);
+    const ctx = copy.getContext('2d');
+    ctx.drawImage(canvas, 0, 0);
+    return Array.from(ctx.getImageData(0, 0, size.width, size.height).data);
+  } finally {
+    renderer.dispose();
+  }
 }
 
 /** Milliseconds for each of `frames` 256 × 192 frames at `size`, until the GPU has drawn it. */
 export function time({ size, frames }) {
   const canvas = Object.assign(globalThis.document.createElement('canvas'), size);
   const renderer = new SharpRenderer(canvas, () => {});
-  const gl = canvas.getContext('webgl2');
-  const pixel = new Uint8Array(4);
-  const times = [];
-  for (let f = 0; f < frames; f++) {
-    const values = Float64Array.from(
-      { length: 256 * 192 },
-      (_, i) => 25 + 8 * Math.sin((i % 256) / 9 + f) * Math.cos(i / 256 / 7),
-    );
-    const start = performance.now();
-    renderer.draw(
-      {
-        width: 256,
-        height: 192,
-        values,
-        kinds: new Uint8Array(values.length),
-        rgba: new Uint8ClampedArray(values.length * 4),
-        range: { minCelsius: 17, maxCelsius: 33 },
-        palette: 'iron',
-        orientation: { rotation: 0, mirrorX: false, mirrorY: false },
-        contours: contourLevels(0.5, 'C', false),
-        noise: 0.0755,
-      },
-      { left: 0, top: 0, scale: size.height / 192 },
-    );
-    // Reading a pixel waits for the drawing.
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-    times.push(performance.now() - start);
+  try {
+    const gl = canvas.getContext('webgl2');
+    const pixel = new Uint8Array(4);
+    const times = [];
+    for (let f = 0; f < frames; f++) {
+      const values = Float64Array.from(
+        { length: 256 * 192 },
+        (_, i) => 25 + 8 * Math.sin((i % 256) / 9 + f) * Math.cos(i / 256 / 7),
+      );
+      const start = performance.now();
+      renderer.draw(
+        {
+          width: 256,
+          height: 192,
+          values,
+          kinds: new Uint8Array(values.length),
+          rgba: new Uint8ClampedArray(values.length * 4),
+          range: { minCelsius: 17, maxCelsius: 33 },
+          palette: 'iron',
+          orientation: { rotation: 0, mirrorX: false, mirrorY: false },
+          contours: contourLevels(0.5, 'C', false),
+          noise: 0.0755,
+        },
+        { left: 0, top: 0, scale: size.height / 192 },
+      );
+      // Reading a pixel waits for the drawing.
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      times.push(performance.now() - start);
+    }
+    return times;
+  } finally {
+    renderer.dispose();
   }
-  renderer.dispose();
-  return times;
 }
 
 let root;
