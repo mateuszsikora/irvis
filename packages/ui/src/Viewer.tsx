@@ -7,7 +7,8 @@ import type { ByteSource, RecordingPlayer } from '@irvis/core';
 import { PhotoGallery } from './PhotoGallery.tsx';
 import { photoCorrection } from './photos.ts';
 import { AnalysisControls } from './AnalysisControls.tsx';
-import type { Measurement } from './measurements.ts';
+import type { Measurement, Reading } from './measurements.ts';
+import { ReadingsChart } from './readings-chart.ts';
 import {
   DRAG_PIXELS,
   findHandle,
@@ -95,11 +96,19 @@ export function Viewer({
   const [photoStatus, setPhotoStatus] = useState('');
   const [saveError, setSaveError] = useState('');
   const [analysisRevision, setAnalysisRevision] = useState(0);
-  // One counter for objects added with the buttons and on the image; a new source starts at 1.
+  // A reset of the correction remounts the controls too, but within the same source.
+  const [correctionRevision, setCorrectionRevision] = useState(0);
+  // One counter for objects added with the buttons and on the image; a new source starts at 1,
+  // or above the objects that come with it.
   const nextObjectId = useRef(1);
   useEffect(() => {
     nextObjectId.current = 1;
   }, [analysisRevision]);
+  // After the reset above: count the objects in use before any of them can be deleted.
+  const objectsInUse = settings.analysis!.objects;
+  useEffect(() => {
+    nextObjectId.current = Math.max(nextObjectId.current, ...objectsInUse.map((o) => o.id + 1));
+  }, [analysisRevision, objectsInUse]);
   function newObjectId(objects: Measurement[]) {
     const id = Math.max(nextObjectId.current, ...objects.map((o) => o.id + 1));
     nextObjectId.current = id + 1;
@@ -151,6 +160,10 @@ export function Viewer({
   const [photoError, setPhotoError] = useState('');
   const photoGeneration = useRef(0);
   const readouts = useRef<HTMLOutputElement>(null);
+  const chartFigure = useRef<HTMLElement>(null),
+    chartCanvas = useRef<HTMLCanvasElement>(null),
+    chartLegend = useRef<HTMLUListElement>(null);
+  const chartRef = useRef<ReadingsChart | null>(null);
   const audio = useRef<AudioContext | null>(null);
   // Adapter capture errors belong to the camera, not a loaded photo.
   // Local errors (including photo rendering failures) still apply to the current view.
@@ -233,6 +246,7 @@ export function Viewer({
         },
         generation: generation.current,
         mode: profile.videoModes.find((m) => m.layout)!,
+        source: null,
       };
       showSaved(reader.header.viewState);
       setAnalysisRevision((value) => value + 1);
@@ -255,6 +269,8 @@ export function Viewer({
     generation: number;
     receivedAt?: number;
     captureMetadata?: Pick<SnapshotOptions, 'profile' | 'fps' | 'path'>;
+    /** The session or recording the frame is from, for the readings chart; null for a photo. */
+    source: object | null;
   } | null>(null);
   const active = useRef<CameraSession | null>(null);
   const generation = useRef(0);
@@ -270,6 +286,7 @@ export function Viewer({
   }, [backend]);
   useEffect(() => {
     if (!canvas.current || !scale.current || !bounds.current || !warning.current) return;
+    if (!chartFigure.current || !chartCanvas.current || !chartLegend.current) return;
     const renderer = new FrameRenderer(
       canvas.current,
       scale.current,
@@ -280,6 +297,11 @@ export function Viewer({
       overlay.current ?? undefined,
     );
     rendererRef.current = renderer;
+    const chart = new ReadingsChart(chartFigure.current, chartCanvas.current, chartLegend.current);
+    chartRef.current = chart;
+    const chartResized =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => chart.relayout());
+    chartResized?.observe(chartCanvas.current);
     // Zoom, window size, scrolling and moving to a screen of another pixel
     // density change where the overlay goes without a new frame.
     const relayout = () => renderer.relayoutOverlay();
@@ -300,6 +322,7 @@ export function Viewer({
     function densityChanged() {
       watchDensity();
       relayout();
+      chart.relayout();
     }
     watchDensity();
     let previousFrame = latest.current;
@@ -308,8 +331,10 @@ export function Viewer({
     const draw = () => {
       const value = latest.current;
       if (value && (value !== previousFrame || previousSettings !== current.current)) {
+        // A frame that cannot be drawn has no readings: a gap in the chart.
+        let readings: Reading[] | null = [];
         try {
-          renderer.draw(value.frame, profile, value.mode, {
+          readings = renderer.draw(value.frame, profile, value.mode, {
             ...current.current,
             alarmGeneration: value.generation,
             ...(value.receivedAt === undefined ? {} : { receivedAt: value.receivedAt }),
@@ -320,15 +345,26 @@ export function Viewer({
           if (readouts.current) readouts.current.textContent = 'Readings unavailable';
           setError(String(e));
         }
+        const { source, frame } = value;
+        if (source && readings)
+          chart.add(
+            source,
+            frame.kind === 'thermal' ? frame.frame.timestamp : frame.timestamp,
+            readings,
+          );
+        else chart.clear();
         previousFrame = value;
         previousSettings = current.current;
       }
+      chart.draw(current.current.analysis!.unit);
       request = requestAnimationFrame(draw);
     };
     request = requestAnimationFrame(draw);
     return () => {
       rendererRef.current = null;
+      chartRef.current = null;
       resized?.disconnect();
+      chartResized?.disconnect();
       stage?.removeEventListener('scroll', relayout);
       density?.removeEventListener('change', densityChanged);
       cancelAnimationFrame(request);
@@ -355,6 +391,7 @@ export function Viewer({
         mode: session.mode,
         generation: token,
         receivedAt: performance.now(),
+        source: session,
       };
     });
   }, [session]);
@@ -379,6 +416,7 @@ export function Viewer({
     setPhotoName('');
     setPhotoError('');
     setTriggered(false);
+    chartRef.current?.clear();
     const token = ++generation.current;
     setBusy(true);
     setError('');
@@ -790,6 +828,11 @@ export function Viewer({
               aria-label="Measurement readings"
               hidden={imageView}
             />
+            {/* ReadingsChart shows and hides the figure and fills the legend, outside React. */}
+            <figure ref={chartFigure} className="readings-chart" hidden>
+              <canvas ref={chartCanvas} role="img" aria-label="Readings of the last minute" />
+              <ul ref={chartLegend} className="chart-legend" aria-label="Chart legend" />
+            </figure>
             {!imageView &&
               !Object.values(settings.analysis!.tracking).some(Boolean) &&
               settings.analysis!.objects.length === 0 && (
@@ -938,6 +981,7 @@ export function Viewer({
               await stop();
               playbackRef.current?.close();
               playbackRef.current = player;
+              chartRef.current?.clear();
               photoGeneration.current++;
               setPhotoName('Recording');
               setError('');
@@ -965,6 +1009,7 @@ export function Viewer({
                     fps: player.reader.header.fps,
                     path: player.reader.header.path,
                   },
+                  source: player,
                 };
                 setHasFrame(true);
               });
@@ -984,7 +1029,7 @@ export function Viewer({
           )}
           {!imageView && (
             <AnalysisControls
-              key={analysisRevision}
+              key={`${analysisRevision}-${correctionRevision}`}
               value={settings.analysis!}
               newId={newObjectId}
               onChange={(analysis) => {
@@ -1178,7 +1223,7 @@ export function Viewer({
               mode={session?.mode}
               resetHostCorrection={() => {
                 setSettings((s) => ({ ...s, analysis: { ...s.analysis!, correction: null } }));
-                setAnalysisRevision((value) => value + 1);
+                setCorrectionRevision((value) => value + 1);
               }}
               command={
                 session && backend.capabilities.deviceControl

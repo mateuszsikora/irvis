@@ -22,6 +22,17 @@ describe('viewer measurements', () => {
     expect(result.text).toContain('Point 1: –');
     expect(result.text).toContain('Line 2: min 1.0 °C, max 3.0 °C');
     expect(result.text).toContain('Area 3: min 1.0 °C, max 9.0 °C');
+    // The same values for the chart, under their names, null where the text has a dash.
+    expect(result.readings).toEqual([
+      { name: 'min', celsius: 1 },
+      { name: 'max', celsius: 9 },
+      { name: 'centre', celsius: null },
+      { name: 'Point 1', celsius: null },
+      { name: 'Line 2 min', celsius: 1 },
+      { name: 'Line 2 max', celsius: 3 },
+      { name: 'Area 3 min', celsius: 1 },
+      { name: 'Area 3 max', celsius: 9 },
+    ]);
     expect(result.markers.every((p) => p.x !== 1 || p.y !== 1)).toBe(true);
     expect(
       analyze(
