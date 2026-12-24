@@ -1,4 +1,10 @@
-import { analyze, geometry, initialAnalysis, type AnalysisSettings } from './measurements.ts';
+import {
+  analyze,
+  geometry,
+  initialAnalysis,
+  type AnalysisSettings,
+  type Reading,
+} from './measurements.ts';
 import { drawOverlay, type Overlay } from './overlay.ts';
 import {
   autoRange,
@@ -117,7 +123,16 @@ export class FrameRenderer {
     this.warning = warning;
     this.source = document.createElement('canvas');
   }
-  draw(input: RawFrame, profile: CameraProfile, mode: VideoMode, settings: ViewSettings) {
+  /**
+   * Draws a frame and returns the values its readings show: none when the
+   * frame cannot be converted, null for a mode without temperature data.
+   */
+  draw(
+    input: RawFrame,
+    profile: CameraProfile,
+    mode: VideoMode,
+    settings: ViewSettings,
+  ): Reading[] | null {
     this.recorded = null;
     this.marks = null;
     if (settings.alarmGeneration !== this.alarmGeneration) {
@@ -126,7 +141,7 @@ export class FrameRenderer {
     }
     if (input.kind !== 'thermal' && !mode.layout) {
       this.drawImage(input, settings);
-      return;
+      return null;
     }
     const selectedConversion = profile.conversions.find(
       (c) =>
@@ -145,7 +160,7 @@ export class FrameRenderer {
       if (this.readouts) this.readouts.textContent = '';
       this.alarmState = null;
       this.onAlarm?.(false);
-      return;
+      return [];
     }
     let decoded =
       input.kind === 'thermal'
@@ -338,6 +353,7 @@ export class FrameRenderer {
       },
     };
     this.bounds.textContent = `${formatTemperature(this.range.minCelsius, analysis?.unit ?? 'C')} — ${formatTemperature(this.range.maxCelsius, analysis?.unit ?? 'C')}`;
+    return result?.readings ?? [];
   }
   /**
    * A frame of a mode without temperature data: the camera's picture, oriented

@@ -385,3 +385,15 @@ Invariants 1 to 14 belong to the documentation contract, 15 to 17 to the archite
   - `packages/ui/test/render.test.ts::FrameRenderer::holds locked bounds across changing scenes and marks uncertain pixels`
   - `packages/ui/test/render.test.ts::measurement overlay::draws shapes and crosses at the target size, and labels in overlay units`
   - `packages/ui/test/render.test.ts::measurement overlay::turns shapes and crosses with the picture`
+- **93.** The readings chart holds the numbers the readings show, one sample per frame time and none for a redraw, covers at most the last minute of the frames' own time, leaves a gap where a reading has no certain value, and starts again for another session or file, when time goes back and after a step longer than the window. A new measurement never continues the line of one deleted in the same session or file.
+  - `packages/ui/test/measurements.test.ts::viewer measurements::excludes uncertain markers and reports local extrema for multiple objects`
+  - `packages/ui/test/readings-history.test.ts::readings history::keeps one sample per frame, with a gap where a frame has no certain value`
+  - `packages/ui/test/readings-history.test.ts::readings history::replaces the sample of a frame drawn again, whatever changed in between`
+  - `packages/ui/test/readings-history.test.ts::readings history::holds only the window, also when the time of the frames stands still`
+  - `packages/ui/test/readings-history.test.ts::readings history::starts again for another source, a time that goes back and a pause longer than the window`
+  - `packages/ui/test/readings-chart.test.ts::readings chart::breaks a line where a value is missing and shows a value alone as a dot`
+  - `packages/ui/test/readings-chart-viewer.test.tsx::readings chart in the viewer::keeps the chart after Stop and starts again with the next session`
+  - `packages/ui/test/readings-chart-viewer.test.tsx::readings chart in the viewer::follows a recording, through Stop, and starts again when moved back or for another file`
+  - `packages/ui/test/readings-chart-viewer.test.tsx::readings chart in the viewer::never gives a new measurement the name, and so the line, of a deleted one in a session`
+  - `packages/ui/test/readings-chart-viewer.test.tsx::readings chart in the viewer::counts the measurements a recording brings, so a new one does not take the line of a deleted one`
+  - `packages/ui/test/readings-chart-viewer.test.tsx::readings chart in the viewer::counts the measurements that Start brings back to the camera`
