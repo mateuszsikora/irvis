@@ -830,3 +830,19 @@ The ends are marked `A` and `B`: letters stay readable when the image is rotated
 The chart is a slider for assistive technology, because that is the role whose keys move along a range and whose value is a position with a text. Its text does not follow a live camera, or a screen reader would never stop reading.
 
 **Rejected:** measuring the line again for the chart, because it doubles the work and can differ from the readings; the sample's number as the position, for the reason above; an arrow on the line instead of two signs, because the chart would need another sign for the same direction; keeping the line on the profile in `ViewSettings`, because photos and recordings store those; profiles of several lines at once, lines of several segments, averaging over a width, millimetres, export of the profile and its change over time, all left out of #86.
+
+## A line over time is a flat map of stored temperatures
+
+Status: decided (#87)
+
+The profile shows one moment, and the readings chart only the extremes of a line over time. How heat spreads along a line needs both axes at once, position and time, so the temperature is left for the colour. A flat image shows every value: nothing hides behind a ridge, the axes can be read off, a phone has room for it, and its colours can be those of the picture beside it. That is why it uses the palette and range of Temperature, in every colour mode, and draws its own scale: in Difference and Peak hold the scale of the picture is another one.
+
+The history stores temperatures, not colours. An automatic range changes with nearly every frame, and stored colours would each mean the range of their own moment. It stores exactly the numbers the profile showed, in double precision: rounded ones could show another decimal than the profile did, or the neighbouring colour of the palette. That is 3.1 MB for the longest line over a full window at 25 fps, not enough to give up either.
+
+Time is the frames' own, as for the [readings chart](#the-readings-chart-samples-what-the-renderer-shows-and-draws-outside-react), and both start again for the same reasons through one function. The map also starts again when the line or its pixels change, because a row would otherwise mean different places in different columns. A frame lasts at most a second, because an unlimited one would draw a pause of the camera as a steady temperature, which nobody measured.
+
+Of several frames on one column the newest is shown, not their mean, so that every colour is a temperature that a pixel had. The columns lie at fixed times of the source: counted back from the newest frame, they would regroup the frames with each new one, and the map would flicker.
+
+The map is a 2D canvas that is drawn as a whole for each frame. That takes about 5 ms on a wide window, and a changed range recolours everything anyway.
+
+**Rejected:** a 3D surface, because ridges hide what is behind them, and it needs controls to turn it; moving the old image aside and adding one column, because a change of the range would leave old colours; WebGL as for Sharp, because the work is small enough without it and another graphics context can fail; measuring the line in frames kept for a minute, because 1500 frames take far more memory and the correction may have changed since; a chart library, for the reason given for the readings chart; keeping the history through a move of the line, for the reason above; a selectable window, maps of several lines, storing or exporting the map and computing it from a whole recording, all left out of #87.

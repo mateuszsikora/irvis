@@ -53,9 +53,9 @@ export function formatPosition(profile: LineProfile, sample: number): string {
   return `${positionOf(profile, sample).toFixed(straight ? 0 : 1)} px`;
 }
 
-function sameEnds(a: LineProfile, b: LineProfile): boolean {
-  const ends = (p: LineProfile) => [p.x[0], p.y[0], p.x.at(-1), p.y.at(-1)].join();
-  return ends(a) === ends(b);
+/** The first and last pixel of a line as text, equal for lines over the same pixels. */
+export function lineEnds({ x, y }: LineProfile): string {
+  return [x[0], y[0], x.at(-1), y.at(-1)].join();
 }
 
 /** A sample's temperature in °C; null when it is uncertain or missing, as for the readings. */
@@ -174,6 +174,37 @@ export function drawProfile(
 }
 
 /**
+ * Listens for the place pointed at on a chart, by pointer, in CSS pixels from
+ * the canvas's corner, or by keyboard, until the returned controller aborts.
+ */
+export function onPlace(
+  canvas: HTMLCanvasElement,
+  on: {
+    point: (x: number, y: number) => void;
+    leave: () => void;
+    focus: () => void;
+    key: (event: KeyboardEvent) => void;
+  },
+): AbortController {
+  const listeners = new AbortController();
+  const { signal } = listeners;
+  const point = (event: PointerEvent) => {
+    const { left, top } = canvas.getBoundingClientRect();
+    on.point(event.clientX - left, event.clientY - top);
+  };
+  canvas.addEventListener('pointermove', point, { signal });
+  canvas.addEventListener('pointerdown', point, { signal });
+  canvas.addEventListener('pointerleave', on.leave, { signal });
+  canvas.addEventListener('pointercancel', on.leave, { signal });
+  // A click points where it is. Focus from it would move the mark, and would keep it later.
+  canvas.addEventListener('mousedown', (event) => event.preventDefault(), { signal });
+  canvas.addEventListener('focus', on.focus, { signal });
+  canvas.addEventListener('blur', on.leave, { signal });
+  canvas.addEventListener('keydown', on.key, { signal });
+  return listeners;
+}
+
+/**
  * The profile of a line under the readings. It owns `figure`'s `hidden`, the
  * texts of `name` and `value`, and `canvas`'s bitmap, listeners and `aria-*`
  * attributes, outside React, as `ReadingsChart` does. The canvas is a slider
@@ -192,7 +223,7 @@ export class LineProfileChart {
   private name: HTMLElement;
   private value: HTMLElement;
   private canvas: HTMLCanvasElement;
-  private listeners = new AbortController();
+  private listeners: AbortController;
   constructor(
     figure: HTMLElement,
     name: HTMLElement,
@@ -203,23 +234,16 @@ export class LineProfileChart {
     this.name = name;
     this.value = value;
     this.canvas = canvas;
-    const { signal } = this.listeners;
-    const point = (event: PointerEvent) => {
-      if (!this.plot) return;
-      const { left, right } = this.plot;
-      const x = event.clientX - canvas.getBoundingClientRect().left;
-      this.point(Math.min(1, Math.max(0, (x - left) / (right - left))));
-    };
-    const leave = () => (this.pointed = null);
-    canvas.addEventListener('pointermove', point, { signal });
-    canvas.addEventListener('pointerdown', point, { signal });
-    canvas.addEventListener('pointerleave', leave, { signal });
-    canvas.addEventListener('pointercancel', leave, { signal });
-    // A click points where it is. Focus from it would move the mark, and would keep it later.
-    canvas.addEventListener('mousedown', (event) => event.preventDefault(), { signal });
-    canvas.addEventListener('focus', () => this.point(this.place), { signal });
-    canvas.addEventListener('blur', leave, { signal });
-    canvas.addEventListener('keydown', (event) => this.key(event), { signal });
+    this.listeners = onPlace(canvas, {
+      point: (x) => {
+        if (!this.plot) return;
+        const { left, right } = this.plot;
+        this.point(Math.min(1, Math.max(0, (x - left) / (right - left))));
+      },
+      leave: () => (this.pointed = null),
+      focus: () => this.point(this.place),
+      key: (event) => this.key(event),
+    });
   }
   dispose() {
     this.listeners.abort();
@@ -254,7 +278,11 @@ export class LineProfileChart {
     this.value.textContent =
       this.pointed === null ? '' : this.describe(sampleAt(profile, this.pointed)).join(' · ');
     // Not for every frame: a screen reader would read a live camera without a pause.
-    if (before?.name !== name || before.unit !== unit || !sameEnds(before.profile, profile))
+    if (
+      before?.name !== name ||
+      before.unit !== unit ||
+      lineEnds(before.profile) !== lineEnds(profile)
+    )
       this.announce();
     this.size ??= { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
     const { width, height } = this.size;

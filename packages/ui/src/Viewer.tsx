@@ -8,6 +8,7 @@ import { PhotoGallery } from './PhotoGallery.tsx';
 import { photoCorrection } from './photos.ts';
 import { AnalysisControls } from './AnalysisControls.tsx';
 import { profileLine, type Measurement, type Reading } from './measurements.ts';
+import { LineMapChart } from './line-map.ts';
 import { LineProfileChart } from './line-profile.ts';
 import { ReadingsChart } from './readings-chart.ts';
 import {
@@ -67,6 +68,13 @@ const RENDERINGS: readonly { rendering: Rendering; label: string }[] = [
   { rendering: 'sharp', label: 'Sharp' },
 ];
 
+/** What the Readings card shows of a line: the current frame, or the last minute as a map. */
+type LineView = 'profile' | 'map';
+const LINE_VIEWS: readonly { view: LineView; label: string }[] = [
+  { view: 'profile', label: 'Profile' },
+  { view: 'map', label: 'Last minute' },
+];
+
 export interface ViewerProps {
   /** The host's libraries and how it saves a copy for the user. */
   files: HostFiles;
@@ -123,8 +131,10 @@ export function Viewer({
   const [sharpUnsupported] = useState(sharpProblem);
   /** Why Sharp did not start or stopped, until a rendering is chosen again. */
   const [sharpStopped, setSharpStopped] = useState('');
-  // A photo is open: one frame, with nothing to compare it with.
+  // The readings are a photo's, until the first frame of another source: one
+  // frame, with nothing to compare it with.
   const [still, setStill] = useState(false);
+  const [lineView, setLineView] = useState<LineView>('profile');
   const playbackCorrectionOverride = useRef(false);
   const playbackRef = useRef<RecordingPlayer | null>(null);
   const rendererRef = useRef<FrameRenderer | null>(null);
@@ -207,7 +217,13 @@ export function Viewer({
     profileName = useRef<HTMLElement>(null),
     profileValue = useRef<HTMLSpanElement>(null),
     profileCanvas = useRef<HTMLCanvasElement>(null);
-  /** The line whose profile is shown; the drawing loop reads it. */
+  const lineViews = useRef<HTMLDivElement>(null),
+    mapFigure = useRef<HTMLElement>(null),
+    mapName = useRef<HTMLElement>(null),
+    mapValue = useRef<HTMLSpanElement>(null),
+    mapCanvas = useRef<HTMLCanvasElement>(null);
+  const mapRef = useRef<LineMapChart | null>(null);
+  /** The line whose profile or map is shown; the drawing loop reads it. */
   const shownLine = useRef<number | null>(null);
   const audio = useRef<AudioContext | null>(null);
   // Adapter capture errors belong to the camera, not a loaded photo.
@@ -318,6 +334,7 @@ export function Viewer({
     warning = useRef<HTMLParagraphElement>(null);
   const current = useRef(settings);
   const currentDisplay = useRef(display);
+  const currentLineView = useRef(lineView);
   const latest = useRef<{
     frame: RawFrame;
     mode: VideoMode;
@@ -328,7 +345,7 @@ export function Viewer({
     /** `PlayerViewState.jumps` of a recording's frame. */
     jumps?: number;
     captureMetadata?: Pick<SnapshotOptions, 'profile' | 'fps' | 'path'>;
-    /** The session or recording the frame is from, for the readings chart; null for a photo. */
+    /** The session or recording the frame is from, for the charts over time; null for a photo. */
     source: object | null;
   } | null>(null);
   const active = useRef<CameraSession | null>(null);
@@ -341,6 +358,9 @@ export function Viewer({
     currentDisplay.current = display;
   }, [display]);
   useEffect(() => {
+    currentLineView.current = lineView;
+  }, [lineView]);
+  useEffect(() => {
     return () => {
       generation.current++;
       void active.current?.close().catch(() => {});
@@ -352,6 +372,9 @@ export function Viewer({
     if (!chartFigure.current || !chartCanvas.current || !chartLegend.current) return;
     if (!profileFigure.current || !profileName.current) return;
     if (!profileValue.current || !profileCanvas.current) return;
+    const views = lineViews.current;
+    if (!views || !mapFigure.current || !mapName.current) return;
+    if (!mapValue.current || !mapCanvas.current) return;
     const renderer = new FrameRenderer(
       canvas.current,
       scale.current,
@@ -380,6 +403,16 @@ export function Viewer({
     const lineChartResized =
       typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => lineChart.relayout());
     lineChartResized?.observe(profileCanvas.current);
+    const lineMap = new LineMapChart(
+      mapFigure.current,
+      mapName.current,
+      mapValue.current,
+      mapCanvas.current,
+    );
+    mapRef.current = lineMap;
+    const lineMapResized =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => lineMap.relayout());
+    lineMapResized?.observe(mapCanvas.current);
     // Zoom, window size, scrolling and moving to a screen of another pixel
     // density change where the overlay goes without a new frame.
     const relayout = () => renderer.relayoutOverlay();
@@ -402,6 +435,7 @@ export function Viewer({
       relayout();
       chart.relayout();
       lineChart.relayout();
+      lineMap.relayout();
     }
     watchDensity();
     let previousFrame = latest.current;
@@ -411,16 +445,16 @@ export function Viewer({
     let request = 0;
     const draw = () => {
       const value = latest.current;
-      if (
-        value &&
+      const redraw =
+        value !== null &&
         (value !== previousFrame ||
           previousSettings !== current.current ||
           previousColours !== colours.current ||
-          previousDisplay !== currentDisplay.current)
-      ) {
+          previousDisplay !== currentDisplay.current);
+      // A frame that cannot be drawn has no readings: a gap in the charts.
+      let readings: Reading[] | null = [];
+      if (redraw) {
         const { mode, start } = colours.current;
-        // A frame that cannot be drawn has no readings: a gap in the chart.
-        let readings: Reading[] | null = [];
         try {
           readings = renderer.draw(
             value.frame,
@@ -440,23 +474,32 @@ export function Viewer({
           if (readouts.current) readouts.current.textContent = 'Readings unavailable';
           setError(String(e));
         }
-        const { source, frame } = value;
-        if (source && readings)
-          chart.add(
-            source,
-            frame.kind === 'thermal' ? frame.frame.timestamp : frame.timestamp,
-            readings,
-          );
-        else chart.clear();
         previousFrame = value;
         previousSettings = current.current;
         previousColours = colours.current;
         previousDisplay = currentDisplay.current;
       }
-      const { unit } = current.current.analysis!;
-      chart.draw(unit);
       const line = shownLine.current;
-      lineChart.draw(`Line ${line}`, renderer.followLine(line, lineChart.pointed), unit);
+      // A photo has one frame, so only its profile.
+      const map = currentLineView.current === 'map' && !!value?.source;
+      const followed = renderer.followLine(line, (map ? lineMap : lineChart).pointed);
+      if (redraw) {
+        const { source, frame } = value;
+        const image = frame.kind === 'thermal' ? frame.frame : frame;
+        if (source && readings) chart.add(source, image.timestamp, readings);
+        else chart.clear();
+        if (source && readings && line !== null) lineMap.add(source, image, line, followed);
+        else lineMap.clear();
+      }
+      const { palette, analysis } = current.current;
+      const { unit } = analysis!;
+      chart.draw(unit);
+      const name = `Line ${line}`;
+      // A frame without readings has no profile, but the minute before it is still there.
+      const measured = followed ?? lineMap.profile;
+      views.hidden = !measured;
+      lineChart.draw(name, map ? null : followed, unit);
+      lineMap.draw(name, map ? measured : null, { palette, range: renderer.range, unit });
       request = requestAnimationFrame(draw);
     };
     request = requestAnimationFrame(draw);
@@ -468,6 +511,9 @@ export function Viewer({
       chartResized?.disconnect();
       lineChart.dispose();
       lineChartResized?.disconnect();
+      mapRef.current = null;
+      lineMap.dispose();
+      lineMapResized?.disconnect();
       stage?.removeEventListener('scroll', relayout);
       density?.removeEventListener('change', densityChanged);
       cancelAnimationFrame(request);
@@ -488,6 +534,7 @@ export function Viewer({
       if (!received) {
         received = true;
         setHasFrame(true);
+        setStill(false);
       }
       latest.current = {
         frame,
@@ -519,10 +566,10 @@ export function Viewer({
     playbackRef.current = null;
     photoGeneration.current++;
     setPhotoName('');
-    setStill(false);
     setPhotoError('');
     setTriggered(false);
     chartRef.current?.clear();
+    mapRef.current?.clear();
     const token = ++generation.current;
     setBusy(true);
     setError('');
@@ -1026,6 +1073,27 @@ export function Viewer({
               <canvas ref={chartCanvas} role="img" aria-label="Readings of the last minute" />
               <ul ref={chartLegend} className="chart-legend" aria-label="Chart legend" />
             </figure>
+            {/* The drawing loop shows it with a line's profile or map. */}
+            <div ref={lineViews} className="line-views" hidden>
+              <div className="segmented" role="group" aria-label="Line shows">
+                {LINE_VIEWS.map(({ view, label }) => (
+                  <button
+                    key={view}
+                    aria-pressed={(still ? 'profile' : lineView) === view}
+                    disabled={still && view === 'map'}
+                    aria-describedby={still && view === 'map' ? 'line-map-help' : undefined}
+                    onClick={() => setLineView(view)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {still && (
+                <p id="line-map-help" className="panel-help">
+                  The last minute needs more than one frame; a photo has one.
+                </p>
+              )}
+            </div>
             {/* LineProfileChart shows, fills and names all of it, outside React. */}
             <figure ref={profileFigure} className="readings-chart line-profile" hidden>
               <figcaption>
@@ -1033,6 +1101,14 @@ export function Viewer({
                 <span ref={profileValue} />
               </figcaption>
               <canvas ref={profileCanvas} role="slider" tabIndex={0} />
+            </figure>
+            {/* LineMapChart does the same here; at most one of the two is shown. */}
+            <figure ref={mapFigure} className="readings-chart line-profile line-map" hidden>
+              <figcaption>
+                <strong ref={mapName} />
+                <span ref={mapValue} />
+              </figcaption>
+              <canvas ref={mapCanvas} role="slider" tabIndex={0} />
             </figure>
             {!imageView &&
               !Object.values(settings.analysis!.tracking).some(Boolean) &&
@@ -1183,9 +1259,9 @@ export function Viewer({
               playbackRef.current?.close();
               playbackRef.current = player;
               chartRef.current?.clear();
+              mapRef.current?.clear();
               photoGeneration.current++;
               startColours('temperature');
-              setStill(false);
               const opening = generation.current;
               setPhotoName('Recording');
               setError('');
@@ -1218,6 +1294,7 @@ export function Viewer({
                   source: player,
                 };
                 setHasFrame(true);
+                setStill(false);
               });
             }}
           />

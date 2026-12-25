@@ -913,6 +913,16 @@ summary::-webkit-details-marker {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
+.line-map canvas {
+  /* 256 pixels for the plot: one or more for each pixel of the longest line of a 256 × 192 image. */
+  height: 306px;
+}
+.line-views {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
 .chart-legend {
   display: flex;
   flex-wrap: wrap;

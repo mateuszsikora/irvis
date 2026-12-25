@@ -115,6 +115,21 @@ export function drawTemperatureAxis(
 }
 
 /**
+ * Draws the labels of a time axis over the window, in the current font, on the
+ * baseline `y`: every 15 seconds, or every 30 where those would crowd.
+ */
+export function drawTimeAxis(ctx: CanvasRenderingContext2D, plot: Plot, y: number) {
+  ctx.fillStyle = '#9b9da5';
+  // The first label starts at the edge and the second is centred on its time.
+  const wide = (plot.right - plot.left) / 4 >= ctx.measureText('−45 s').width * 1.5 + 8;
+  for (const seconds of wide ? [60, 45, 30, 15, 0] : [60, 30, 0]) {
+    ctx.textAlign = seconds === 60 ? 'left' : seconds === 0 ? 'right' : 'center';
+    const x = plot.right - ((seconds * 1000) / WINDOW_MS) * (plot.right - plot.left);
+    ctx.fillText(seconds ? `−${seconds} s` : 'now', x, y);
+  }
+}
+
+/**
  * Joins the values in the current stroke and fill style. A missing one, null,
  * ends the line; a value alone between two missing ones becomes a dot.
  */
@@ -185,10 +200,7 @@ export function drawReadings(
     plot.right - ((newest.time - time) / WINDOW_MS) * (plot.right - plot.left);
   const y = temperatureScale(axis, plot);
   drawTemperatureAxis(ctx, axis, plot);
-  for (const seconds of [60, 45, 30, 15, 0]) {
-    ctx.textAlign = seconds === 60 ? 'left' : seconds === 0 ? 'right' : 'center';
-    ctx.fillText(seconds ? `−${seconds} s` : 'now', x(newest.time - seconds * 1000), height - 6);
-  }
+  drawTimeAxis(ctx, plot, height - 6);
   for (const [name, { slot }] of history.series) {
     const { colour, pattern } = lineStyle(slot);
     ctx.strokeStyle = ctx.fillStyle = colour;

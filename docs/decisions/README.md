@@ -110,3 +110,4 @@ Read this index before deciding anything: it tells you cheaply whether the quest
 | [Sharp interpolates temperatures on the GPU with WebGL 2](architecture.md#sharp-interpolates-temperatures-on-the-gpu-with-webgl-2) | [architecture.md](architecture.md) | decided (#81) |
 | [Sharp uses a Catmull-Rom filter held between neighbouring pixels](architecture.md#sharp-uses-a-catmull-rom-filter-held-between-neighbouring-pixels) | [architecture.md](architecture.md) | decided (#81) |
 | [A line's profile is the line its readings measured](architecture.md#a-lines-profile-is-the-line-its-readings-measured) | [architecture.md](architecture.md) | decided (#86) |
+| [A line over time is a flat map of stored temperatures](architecture.md#a-line-over-time-is-a-flat-map-of-stored-temperatures) | [architecture.md](architecture.md) | decided (#87) |

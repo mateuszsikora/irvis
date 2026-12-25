@@ -202,8 +202,8 @@ describe('colour mode controls', () => {
     });
   });
 
-  it('open a photo in Temperature, with the other modes unavailable until Start', async () => {
-    const { container } = await start();
+  it('open a photo in Temperature, with the other modes unavailable until the next frame of a camera', async () => {
+    const { container, emit } = await start();
     await click(button('Difference'));
     draw.mockClear();
     await openPhoto(container);
@@ -223,6 +223,9 @@ describe('colour mode controls', () => {
       fireEvent.click(screen.getByText('Start', { selector: 'button' }));
       await Promise.resolve();
     });
+    // Until then the readings are the photo's.
+    expect(button('Difference').disabled).toBe(true);
+    act(emit);
     expect(button('Difference').disabled).toBe(false);
   });
 
