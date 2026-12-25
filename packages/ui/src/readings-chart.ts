@@ -60,27 +60,39 @@ export function temperatureAxis(min: number, max: number, unit: TemperatureUnit)
   return { lower, upper, ticks };
 }
 
-/** Draws the history on a `width` × `height` area, in CSS pixels. */
-export function drawReadings(
-  ctx: CanvasRenderingContext2D,
-  history: ReadingsHistory,
-  unit: TemperatureUnit,
-  width: number,
-  height: number,
-) {
-  const extent = history.extent();
-  const newest = history.samples.at(-1);
-  if (!extent || !newest) return;
-  const axis = temperatureAxis(extent.min, extent.max, unit);
+/** Where a chart draws its values, in CSS pixels of its canvas. */
+export interface Plot {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+interface Spot {
+  x: number;
+  y: number;
+}
+type TemperatureAxis = ReturnType<typeof temperatureAxis>;
+
+/** Sets the chart's font and returns the room the temperature labels take on the left. */
+export function labelRoom(ctx: CanvasRenderingContext2D, axis: TemperatureAxis | null): number {
   ctx.font = '11px system-ui, sans-serif';
   // At least 52 pixels, so that the plot does not move with every new label.
-  const labels = Math.max(52, ...axis.ticks.map((t) => ctx.measureText(t.label).width + 10));
-  const plot = { left: labels, right: width - 4, top: 8, bottom: height - 24 };
-  const x = (time: number) =>
-    plot.right - ((newest.time - time) / WINDOW_MS) * (plot.right - plot.left);
-  const y = (value: number) =>
-    plot.bottom - ((value - axis.lower) / (axis.upper - axis.lower)) * (plot.bottom - plot.top);
+  return Math.max(52, ...(axis?.ticks ?? []).map((t) => ctx.measureText(t.label).width + 10));
+}
 
+/** Where a temperature in the axis's unit lies on the plot. */
+export function temperatureScale(axis: TemperatureAxis, plot: Plot) {
+  return (value: number) =>
+    plot.bottom - ((value - axis.lower) / (axis.upper - axis.lower)) * (plot.bottom - plot.top);
+}
+
+/** Draws the ticks of the temperature axis, and leaves the font and colour of the labels set. */
+export function drawTemperatureAxis(
+  ctx: CanvasRenderingContext2D,
+  axis: TemperatureAxis,
+  plot: Plot,
+) {
+  const y = temperatureScale(axis, plot);
   ctx.lineWidth = 1;
   ctx.strokeStyle = '#303136';
   ctx.fillStyle = '#9b9da5';
@@ -97,50 +109,96 @@ export function drawReadings(
     ctx.fillText(tick.label, plot.left - 8, at);
   }
   ctx.textBaseline = 'alphabetic';
-  for (const seconds of [60, 45, 30, 15, 0]) {
-    ctx.textAlign = seconds === 60 ? 'left' : seconds === 0 ? 'right' : 'center';
-    ctx.fillText(seconds ? `−${seconds} s` : 'now', x(newest.time - seconds * 1000), height - 6);
-  }
+}
 
+/**
+ * Joins the values in the current stroke and fill style. A missing one, null,
+ * ends the line; a value alone between two missing ones becomes a dot.
+ */
+export function drawValues(ctx: CanvasRenderingContext2D, values: Iterable<Spot | null>) {
   ctx.lineWidth = 2;
   ctx.lineJoin = 'round';
   // Round caps would lengthen every dash and nearly close the gaps between them.
   ctx.lineCap = 'butt';
+  ctx.beginPath();
+  /** The value before this one, when nothing has been drawn from it yet. */
+  let single: Spot | null = null;
+  let drawing = false;
+  const dots: Spot[] = [];
+  for (const at of values) {
+    if (!at) {
+      if (single) dots.push(single);
+      single = null;
+      drawing = false;
+    } else if (drawing) {
+      ctx.lineTo(at.x, at.y);
+      single = null;
+    } else {
+      ctx.moveTo(at.x, at.y);
+      single = at;
+      drawing = true;
+    }
+  }
+  if (single) dots.push(single);
+  ctx.stroke();
+  for (const dot of dots) {
+    ctx.beginPath();
+    ctx.arc(dot.x, dot.y, 1.5, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+}
+
+/** An empty context in CSS pixels, with the bitmap at the screen's density; null without room. */
+export function clearedContext(
+  canvas: HTMLCanvasElement,
+  { width, height }: { width: number; height: number },
+): CanvasRenderingContext2D | null {
+  const ctx = width && height ? canvas.getContext('2d') : null;
+  if (!ctx) return null;
+  const ratio = window.devicePixelRatio || 1;
+  const columns = Math.round(width * ratio),
+    rows = Math.round(height * ratio);
+  if (canvas.width !== columns) canvas.width = columns;
+  if (canvas.height !== rows) canvas.height = rows;
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  return ctx;
+}
+
+/** Draws the history on a `width` × `height` area, in CSS pixels. */
+export function drawReadings(
+  ctx: CanvasRenderingContext2D,
+  history: ReadingsHistory,
+  unit: TemperatureUnit,
+  width: number,
+  height: number,
+) {
+  const extent = history.extent();
+  const newest = history.samples.at(-1);
+  if (!extent || !newest) return;
+  const axis = temperatureAxis(extent.min, extent.max, unit);
+  const plot = { left: labelRoom(ctx, axis), right: width - 4, top: 8, bottom: height - 24 };
+  const x = (time: number) =>
+    plot.right - ((newest.time - time) / WINDOW_MS) * (plot.right - plot.left);
+  const y = temperatureScale(axis, plot);
+  drawTemperatureAxis(ctx, axis, plot);
+  for (const seconds of [60, 45, 30, 15, 0]) {
+    ctx.textAlign = seconds === 60 ? 'left' : seconds === 0 ? 'right' : 'center';
+    ctx.fillText(seconds ? `−${seconds} s` : 'now', x(newest.time - seconds * 1000), height - 6);
+  }
   for (const [name, { slot }] of history.series) {
     const { colour, pattern } = lineStyle(slot);
     ctx.strokeStyle = ctx.fillStyle = colour;
     ctx.setLineDash(DASHES[pattern]);
-    ctx.beginPath();
-    /** The value before this one, when nothing has been drawn from it yet. */
-    let single: { x: number; y: number } | null = null;
-    let drawing = false;
-    const dots: { x: number; y: number }[] = [];
-    for (const sample of history.samples) {
-      const celsius = sample.values.get(name);
-      if (celsius === undefined) {
-        // A frame without the value ends the line; a value alone becomes a dot.
-        if (single) dots.push(single);
-        single = null;
-        drawing = false;
-        continue;
-      }
-      const at = { x: x(sample.time), y: y(celsiusToUnit(celsius, unit)) };
-      if (drawing) {
-        ctx.lineTo(at.x, at.y);
-        single = null;
-      } else {
-        ctx.moveTo(at.x, at.y);
-        single = at;
-        drawing = true;
-      }
-    }
-    if (single) dots.push(single);
-    ctx.stroke();
-    for (const dot of dots) {
-      ctx.beginPath();
-      ctx.arc(dot.x, dot.y, 1.5, 0, 2 * Math.PI);
-      ctx.fill();
-    }
+    drawValues(
+      ctx,
+      history.samples.map((sample) => {
+        const celsius = sample.values.get(name);
+        return celsius === undefined
+          ? null
+          : { x: x(sample.time), y: y(celsiusToUnit(celsius, unit)) };
+      }),
+    );
   }
 }
 
@@ -190,18 +248,9 @@ export class ReadingsChart {
     if (!visible) return;
     this.updateLegend();
     this.size ??= { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
-    const { width, height } = this.size;
-    if (!width || !height) return;
-    const ctx = this.canvas.getContext('2d');
+    const ctx = clearedContext(this.canvas, this.size);
     if (!ctx) return;
-    const ratio = window.devicePixelRatio || 1;
-    const columns = Math.round(width * ratio),
-      rows = Math.round(height * ratio);
-    if (this.canvas.width !== columns) this.canvas.width = columns;
-    if (this.canvas.height !== rows) this.canvas.height = rows;
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    ctx.clearRect(0, 0, width, height);
-    drawReadings(ctx, this.history, unit, width, height);
+    drawReadings(ctx, this.history, unit, this.size.width, this.size.height);
   }
   private updateLegend() {
     const lines = [...this.history.series];

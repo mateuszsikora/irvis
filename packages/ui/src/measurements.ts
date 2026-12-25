@@ -6,6 +6,7 @@ import {
   measurePoint,
   type CelsiusImage,
   type CorrectionSettings,
+  type LineProfile,
   type PixelPoint,
   type TemperatureUnit,
 } from '@irvis/core';
@@ -66,10 +67,12 @@ export interface Reading {
   name: string;
   celsius: number | null;
 }
+/** The readings as text and as values, their markers, and each line's pixels by the line's id. */
 export function analyze(image: CelsiusImage, settings: AnalysisSettings) {
   const text: string[] = [];
   const readings: Reading[] = [];
   const markers: Marker[] = [];
+  const lines = new Map<number, LineProfile>();
   const format = (v: number) => formatTemperature(v, settings.unit);
   const stats = measureFrame(image);
   for (const key of ['min', 'max'] as const) {
@@ -97,8 +100,9 @@ export function analyze(image: CelsiusImage, settings: AnalysisSettings) {
       if (reading.centreCounted)
         markers.push({ ...from, label: format(reading.mean), object: object.id });
     } else {
-      const reading =
-        object.kind === 'Line' ? measureLine(image, from, to).stats : measureArea(image, area);
+      const line = object.kind === 'Line' ? measureLine(image, from, to) : null;
+      if (line) lines.set(object.id, line);
+      const reading = line ? line.stats : measureArea(image, area);
       text.push(
         `${label}: min ${format(reading.min?.celsius ?? NaN)}, max ${format(reading.max?.celsius ?? NaN)}`,
       );
@@ -111,5 +115,17 @@ export function analyze(image: CelsiusImage, settings: AnalysisSettings) {
           markers.push({ ...extreme, label: format(extreme.celsius), object: object.id });
     }
   }
-  return { text: text.join('\n'), readings, markers };
+  return { text: text.join('\n'), readings, markers, lines };
+}
+
+/**
+ * The line whose profile is shown, by id: the selected one, else the one shown
+ * before (`shown`), else the first. Null without a line.
+ */
+export function profileLine(
+  { objects, selected }: Pick<AnalysisSettings, 'objects' | 'selected'>,
+  shown: number | null,
+): number | null {
+  const lines = objects.filter((o) => o.kind === 'Line').map((o) => o.id);
+  return [selected, shown].find((id) => id !== null && lines.includes(id)) ?? lines[0] ?? null;
 }

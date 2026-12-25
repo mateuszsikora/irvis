@@ -109,3 +109,4 @@ Read this index before deciding anything: it tells you cheaply whether the quest
 | [The range of a difference is at least ten times the NETD](architecture.md#the-range-of-a-difference-is-at-least-ten-times-the-netd) | [architecture.md](architecture.md) | decided (#80) |
 | [Sharp interpolates temperatures on the GPU with WebGL 2](architecture.md#sharp-interpolates-temperatures-on-the-gpu-with-webgl-2) | [architecture.md](architecture.md) | decided (#81) |
 | [Sharp uses a Catmull-Rom filter held between neighbouring pixels](architecture.md#sharp-uses-a-catmull-rom-filter-held-between-neighbouring-pixels) | [architecture.md](architecture.md) | decided (#81) |
+| [A line's profile is the line its readings measured](architecture.md#a-lines-profile-is-the-line-its-readings-measured) | [architecture.md](architecture.md) | decided (#86) |

@@ -441,3 +441,17 @@ Invariants 1 to 14 belong to the documentation contract, 15 to 17 to the archite
   - `packages/ui/test/sharp.test.ts::sharp on the graphics device::is released on leaving Sharp and with the renderer`
   - `packages/ui/test/rendering.test.tsx::rendering controls::return to Clear with a message when the device is lost, while the camera goes on`
   - `packages/ui/test/rendering.test.tsx::rendering controls::release the graphics device when the viewer closes`
+- **102.** The profile of a line is the measurement its readings come from: the same corrected temperatures, minimum and maximum, in every colour mode. A pixel that does not count for the readings is a gap.
+  - `packages/ui/test/measurements.test.ts::viewer measurements::excludes uncertain markers and reports local extrema for multiple objects`
+  - `packages/ui/test/line-profile.test.ts::line on the image::has the profile of the corrected readings, the same in every colour mode`
+  - `packages/ui/test/line-profile.test.ts::profile drawing::marks the minimum and maximum of the readings, in the unit`
+  - `packages/ui/test/line-profile.test.ts::profile drawing::leaves a gap for an uncertain pixel and one without a temperature`
+- **103.** A place on the profile and the place marked on the image are the same pixel, and the signs `A` and `B` stand at the line's start and end, in all rotations and mirrorings. Exports have neither.
+  - `packages/ui/test/line-profile.test.ts::line on the image::marks the place pointed at on the profile, in all rotations and mirrorings`
+  - `packages/ui/test/line-profile.test.ts::line on the image::has the signs of its start and end beside them, in all rotations and mirrorings`
+  - `packages/ui/test/line-profile.test.ts::line on the image::is marked for the shown line only, and never on an export`
+- **104.** The profile shows the selected line, else the line it showed last, else the first one. A photo or recording does not take over the camera's choice, and Start brings it back.
+  - `packages/ui/test/measurements.test.ts::line whose profile is shown::is the selected line`
+  - `packages/ui/test/measurements.test.ts::line whose profile is shown::stays the last one when a point, an area or nothing is selected`
+  - `packages/ui/test/measurements.test.ts::line whose profile is shown::is the first one when none was shown or the last one was deleted`
+  - `packages/ui/test/line-profile-viewer.test.tsx::line profile in the viewer::shows the lines of a photo, and the line of the camera again after Start`

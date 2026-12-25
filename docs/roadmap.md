@@ -34,6 +34,7 @@ The [Android functional audit](findings/android-app.md) records tests on the own
 | Colours by difference from a reference frame, or by peak hold | software | yes | yes |
 | Min, max and centre tracking with markers | software | yes | yes |
 | Measurement: point, line, area (three of each in the vendor app), editing, deletion and reset | software | yes | yes |
+| Temperature profile along a line | software | yes | yes |
 | Emissivity, temperature correction, °C, °F and K | software, unless the camera computes it | yes | yes |
 | Threshold alarms, isotherms, region highlighting | software | yes | yes |
 | Photo (PNG with temperature data), recording (`.irvis` with MP4 export) | software | yes | yes |

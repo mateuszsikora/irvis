@@ -1,5 +1,12 @@
+import { measureLine } from '@irvis/core';
 import { describe, expect, it } from 'vitest';
-import { analyze, geometry, initialAnalysis } from '../src/measurements.ts';
+import {
+  analyze,
+  geometry,
+  initialAnalysis,
+  profileLine,
+  type Measurement,
+} from '../src/measurements.ts';
 
 describe('viewer measurements', () => {
   it('excludes uncertain markers and reports local extrema for multiple objects', () => {
@@ -33,6 +40,8 @@ describe('viewer measurements', () => {
       { name: 'Area 3 min', celsius: 1 },
       { name: 'Area 3 max', celsius: 9 },
     ]);
+    // The profile is the line as measured for its reading.
+    expect([...result.lines]).toEqual([[2, measureLine(image, { x: 0, y: 0 }, { x: 2, y: 0 })]]);
     expect(result.markers.every((p) => p.x !== 1 || p.y !== 1)).toBe(true);
     expect(
       analyze(
@@ -55,5 +64,31 @@ describe('viewer measurements', () => {
       width: 1,
       height: 1,
     });
+  });
+});
+
+describe('line whose profile is shown', () => {
+  const object = (id: number, kind: Measurement['kind']) => ({
+    id,
+    kind,
+    x: 0,
+    y: 0,
+    x2: 1,
+    y2: 1,
+  });
+  const objects = [object(1, 'Point'), object(2, 'Line'), object(3, 'Area'), object(4, 'Line')];
+  it('is the selected line', () => {
+    expect(profileLine({ objects, selected: 4 }, null)).toBe(4);
+    expect(profileLine({ objects, selected: 2 }, 4)).toBe(2);
+  });
+  it('stays the last one when a point, an area or nothing is selected', () => {
+    for (const selected of [1, 3, null]) expect(profileLine({ objects, selected }, 4)).toBe(4);
+  });
+  it('is the first one when none was shown or the last one was deleted', () => {
+    expect(profileLine({ objects, selected: null }, null)).toBe(2);
+    expect(profileLine({ objects: objects.slice(0, 3), selected: 3 }, 4)).toBe(2);
+  });
+  it('is none without a line', () => {
+    expect(profileLine({ objects: [object(1, 'Point')], selected: 1 }, 2)).toBeNull();
   });
 });

@@ -7,6 +7,7 @@ const draw = vi.hoisted(() => vi.fn());
 vi.mock('../src/render.ts', async (original) => ({
   ...(await original<typeof import('../src/render.ts')>()),
   FrameRenderer: class {
+    followLine = () => null;
     draw = draw;
     captureSnapshot = capture;
     exportFrame = vi.fn();

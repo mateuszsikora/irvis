@@ -894,6 +894,25 @@ summary::-webkit-details-marker {
   width: 100%;
   height: 160px;
 }
+.line-profile figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 14px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: #e9e9eb;
+}
+.line-profile canvas {
+  height: 180px;
+  cursor: crosshair;
+  /* A finger moves along the profile; up and down still scrolls the page. */
+  touch-action: pan-y pinch-zoom;
+}
+.line-profile canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
 .chart-legend {
   display: flex;
   flex-wrap: wrap;

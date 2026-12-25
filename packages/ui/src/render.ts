@@ -5,7 +5,8 @@ import {
   type AnalysisSettings,
   type Reading,
 } from './measurements.ts';
-import { drawOverlay, type Overlay } from './overlay.ts';
+import { drawOverlay, type LineTrace, type Overlay } from './overlay.ts';
+import { pixelAt, sampleAt } from './line-profile.ts';
 import {
   contourLevels,
   noiseGain,
@@ -41,6 +42,7 @@ import {
   type CelsiusImage,
   type Conversion,
   type Isotherm,
+  type LineProfile,
   decodeYuyvRaw,
   reconstructPlanar,
   renderPalette,
@@ -185,6 +187,10 @@ export class FrameRenderer {
   private recorded: { frame: ThermalFrame; options: SnapshotOptions; receivedAt: number } | null =
     null;
   private marks: Overlay | null = null;
+  /** The last frame's lines by id, as its readings measured them. */
+  private lines: ReadonlyMap<number, LineProfile> = new Map();
+  /** The line marked on the overlay, and the place pointed at; see `followLine`. */
+  private followed: { line: number | null; at: number | null } = { line: null, at: null };
   private readouts: HTMLElement | undefined;
   private onAlarm: ((active: boolean) => void) | undefined;
   private alarmGeneration: number | undefined;
@@ -269,6 +275,7 @@ export class FrameRenderer {
   ): Reading[] | null {
     this.recorded = null;
     this.marks = null;
+    this.lines = new Map();
     this.sharpFrame = null;
     if (display.rendering !== 'sharp') this.sharpFailed = false;
     this.canvas.style.imageRendering = display.rendering === 'smooth' ? 'auto' : 'pixelated';
@@ -355,6 +362,7 @@ export class FrameRenderer {
     }
     const image = { ...decoded, celsius };
     const result = analysis ? analyze(image, analysis) : null;
+    if (result) this.lines = result.lines;
     if (this.readouts) this.readouts.textContent = result?.text ?? '';
     this.alarmState = evaluateAlarms(
       celsius,
@@ -744,9 +752,13 @@ export class FrameRenderer {
       this.layout.picture !== `${this.canvas.width}x${this.canvas.height}`
     )
       this.measureOverlay(overlay, parent);
-    const layout = this.layout!;
-    this.drawSharp(overlay, layout);
-    if (!layout.width || !layout.height) return;
+    this.drawSharp(overlay, this.layout!);
+    this.drawMarks(overlay);
+  }
+  /** The measurements' part of `redrawOverlay`, at the place it last measured. */
+  private drawMarks(overlay: HTMLCanvasElement) {
+    const layout = this.layout;
+    if (!layout?.width || !layout.height) return;
     const ctx = overlay.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -755,11 +767,40 @@ export class FrameRenderer {
     if (!marks || !layout.placement.scale) return;
     // A label is 12 CSS pixels tall at any zoom.
     // Labels stay inside the part of the picture on screen, the overlay itself.
-    drawOverlay(ctx, marks, {
-      ...layout.placement,
-      unit: 1.5 * ratio,
-      labels: { left: 0, top: 0, width: layout.width, height: layout.height },
-    });
+    drawOverlay(
+      ctx,
+      marks,
+      {
+        ...layout.placement,
+        unit: 1.5 * layout.ratio,
+        labels: { left: 0, top: 0, width: layout.width, height: layout.height },
+      },
+      this.trace(),
+    );
+  }
+  private trace(): LineTrace | null {
+    const { line, at } = this.followed;
+    const profile = line === null ? undefined : this.lines.get(line);
+    if (!profile) return null;
+    return {
+      start: pixelAt(profile, 0),
+      end: pixelAt(profile, profile.x.length - 1),
+      at: at === null ? null : pixelAt(profile, sampleAt(profile, at)),
+    };
+  }
+  /**
+   * Marks the ends of the line with id `line` on the overlay, and the place at
+   * `at` of its way from start to end (0 to 1), until the next call; null marks
+   * nothing. Only the screen shows the marks, never an export. Returns the
+   * line's pixels as the last drawn frame's readings measured them, or null
+   * when that frame has no such line or no readings.
+   */
+  followLine(line: number | null, at: number | null): LineProfile | null {
+    if (line !== this.followed.line || at !== this.followed.at) {
+      this.followed = { line, at };
+      if (this.overlay) this.drawMarks(this.overlay);
+    }
+    return (line === null ? undefined : this.lines.get(line)) ?? null;
   }
   /**
    * Draws the last frame on `target` for an export: the picture `factor` times

@@ -35,6 +35,106 @@ export interface OverlayPlacement {
   labels?: { left: number; top: number; width: number; height: number };
 }
 
+/**
+ * What ties a line on the image to its profile: its first and last pixel, and
+ * the pixel pointed at on the profile. Apart from `Overlay`, because exports
+ * draw that one and have no profile beside them.
+ */
+export interface LineTrace {
+  start: { x: number; y: number };
+  end: { x: number; y: number };
+  at: { x: number; y: number } | null;
+}
+
+/** The signs of a line's start and end, on the image and on its profile. */
+export const LINE_SIGNS = { start: 'A', end: 'B' } as const;
+/** Radius of a sign, in overlay units. */
+const SIGN_RADIUS = 5;
+/** From a line's end to the middle of its sign: clear of the end's cross, which reaches 3.5 units. */
+const SIGN_DISTANCE = 9;
+
+/** Draws a sign, a white disc with a letter; `unit` is one overlay unit in pixels of `ctx`. */
+export function drawSign(
+  ctx: CanvasRenderingContext2D,
+  centre: { x: number; y: number },
+  letter: string,
+  unit: number,
+) {
+  ctx.save();
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.arc(centre.x, centre.y, (SIGN_RADIUS - 0.5) * unit, 0, 2 * Math.PI);
+  ctx.fillStyle = 'white';
+  ctx.fill();
+  ctx.lineWidth = unit;
+  ctx.strokeStyle = 'black';
+  ctx.stroke();
+  ctx.fillStyle = 'black';
+  ctx.font = `bold ${7 * unit}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  // Capitals sit slightly high on the middle baseline.
+  ctx.fillText(letter, centre.x, centre.y + 0.5 * unit);
+  ctx.restore();
+}
+
+/** Draws the ring around a pointed place, the same on the image and on the profile. */
+export function drawPointed(
+  ctx: CanvasRenderingContext2D,
+  centre: { x: number; y: number },
+  unit: number,
+) {
+  ctx.save();
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.arc(centre.x, centre.y, 4 * unit, 0, 2 * Math.PI);
+  ctx.lineWidth = 3 * unit;
+  ctx.strokeStyle = 'black';
+  ctx.stroke();
+  ctx.lineWidth = 1.25 * unit;
+  ctx.strokeStyle = 'white';
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Where the sign of a line's end goes: beyond `end`, in the direction `away`, or
+ * turned around `end` until it is inside `bounds` and clear of `taken`. It
+ * does not avoid the markers, which move with the noise and would make it
+ * jump. Its rect joins `taken`. Everything is in overlay units.
+ */
+function placeSign(
+  end: { x: number; y: number },
+  away: { x: number; y: number },
+  bounds: { width: number; height: number },
+  taken: Rect[],
+): { x: number; y: number } {
+  const direction = Math.atan2(away.y, away.x);
+  const rect = (c: { x: number; y: number }): Rect => ({
+    left: c.x - SIGN_RADIUS,
+    top: c.y - SIGN_RADIUS,
+    right: c.x + SIGN_RADIUS,
+    bottom: c.y + SIGN_RADIUS,
+  });
+  const spots = [0, 1, -1, 2, -2, 3, -3, 4].map((eighths) => {
+    const angle = direction + (eighths * Math.PI) / 4;
+    return {
+      x: end.x + SIGN_DISTANCE * Math.cos(angle),
+      y: end.y + SIGN_DISTANCE * Math.sin(angle),
+    };
+  });
+  const inside = (c: { x: number; y: number }) => {
+    const r = rect(c);
+    return r.left >= 0 && r.top >= 0 && r.right <= bounds.width && r.bottom <= bounds.height;
+  };
+  const spot =
+    spots.find((c) => inside(c) && !taken.some((t) => overlap(rect(c), t))) ??
+    spots.find(inside) ??
+    spots[0]!;
+  taken.push(rect(spot));
+  return spot;
+}
+
 /** Green for the selected object's shape and markers, white for the rest. */
 const SELECTED = '#00ff80';
 
@@ -50,6 +150,9 @@ const LABEL_ASCENT = 8;
 /** What a label at baseline `x`, `y` covers, with its 1-unit black outline. */
 function labelRect(x: number, y: number, width: number): Rect {
   return { left: x - 1, top: y - LABEL_ASCENT - 1, right: x + width + 1, bottom: y + 2 };
+}
+function overlap(a: Rect, b: Rect): boolean {
+  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 }
 /** What a marker's cross, 7 units across around its centre, covers. */
 export function crossRect(centre: { x: number; y: number }): Rect {
@@ -86,9 +189,7 @@ export function placeLabel(
     s.x >= 0 && s.x + width <= bounds.width && s.y - LABEL_ASCENT >= 0 && s.y < bounds.height;
   const free = (s: { x: number; y: number }) => {
     const r = labelRect(s.x, s.y, width);
-    return taken.every(
-      (t) => r.left >= t.right || t.left >= r.right || r.top >= t.bottom || t.top >= r.bottom,
-    );
+    return !taken.some((t) => overlap(r, t));
   };
   const spot = spots.find((s) => inside(s) && free(s)) ??
     spots.find(inside) ?? {
@@ -104,12 +205,15 @@ export function placeLabel(
  * crosses turn with the image; labels stay upright and unmirrored, each
  * marker's temperature beside its cross, stroked black under white fill so
  * it reads on any palette colour. A label repeated on the same pixel (the
- * frame's maximum is also an area's) is written once.
+ * frame's maximum is also an area's) is written once. A `trace` adds the
+ * signs of a line's ends, which the labels keep clear of, and the ring around
+ * the place pointed at on its profile.
  */
 export function drawOverlay(
   ctx: CanvasRenderingContext2D,
   overlay: Overlay,
   at: OverlayPlacement,
+  trace: LineTrace | null = null,
 ): void {
   const { image, orientation } = overlay;
   const { left, top, scale, unit } = at;
@@ -137,7 +241,8 @@ export function drawOverlay(
     }
     ctx.stroke();
   }
-  const centres = overlay.markers.map((m) => target(m.x + 0.5, m.y + 0.5));
+  const centre = (pixel: { x: number; y: number }) => target(pixel.x + 0.5, pixel.y + 0.5);
+  const centres = overlay.markers.map(centre);
   const arm = 3.5 * unit;
   overlay.markers.forEach((marker, i) => {
     const c = centres[i]!;
@@ -164,17 +269,31 @@ export function drawOverlay(
   ctx.strokeStyle = 'black';
   ctx.fillStyle = 'white';
   const bounds = { width: area.width / unit, height: area.height / unit };
-  const inUnits = centres.map((c) => ({
+  const toUnits = (c: { x: number; y: number }) => ({
     x: (c.x - area.left) / unit,
     y: (c.y - area.top) / unit,
-  }));
+  });
+  const inUnits = centres.map(toUnits);
   // A cross outside `labels` (scrolled out of view) gets no label: one pushed
   // to the edge would read as a temperature of what lies there.
-  const shown = inUnits.map((c) => {
-    const r = crossRect(c);
-    return r.right > 0 && r.left < bounds.width && r.bottom > 0 && r.top < bounds.height;
-  });
+  const view: Rect = { left: 0, top: 0, right: bounds.width, bottom: bounds.height };
+  const inView = (c: { x: number; y: number }) => overlap(crossRect(c), view);
+  const shown = inUnits.map(inView);
   const taken = inUnits.filter((_, i) => shown[i]).map(crossRect);
+  if (trace) {
+    const start = toUnits(centre(trace.start)),
+      end = toUnits(centre(trace.end));
+    const single = start.x === end.x && start.y === end.y;
+    const forward = single ? { x: 1, y: 0 } : { x: end.x - start.x, y: end.y - start.y };
+    const signs: Rect[] = [];
+    // The sign of an end out of view would mark a wrong place, as its label would.
+    if (inView(start)) {
+      const back = { x: -forward.x, y: -forward.y };
+      drawSign(ctx, placeSign(start, back, bounds, signs), LINE_SIGNS.start, 1);
+    }
+    if (inView(end)) drawSign(ctx, placeSign(end, forward, bounds, signs), LINE_SIGNS.end, 1);
+    taken.push(...signs);
+  }
   const labelled = new Set<string>();
   overlay.markers.forEach((marker, i) => {
     if (!shown[i]) return;
@@ -186,5 +305,6 @@ export function drawOverlay(
     ctx.strokeText(marker.label, x, y);
     ctx.fillText(marker.label, x, y);
   });
+  if (trace?.at) drawPointed(ctx, toUnits(centre(trace.at)), 1);
   ctx.restore();
 }
