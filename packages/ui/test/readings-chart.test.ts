@@ -49,6 +49,12 @@ describe('temperature axis', () => {
     const still = temperatureAxis(0, 0, 'C');
     expect([still.lower, still.upper]).toEqual([-0.5, 0.5]);
   });
+  it('ends for temperatures too large to count in steps, which a file can hold', () => {
+    for (const celsius of [2e15, -2e15, 1e17, 1e300, Number.MAX_VALUE])
+      for (const unit of ['C', 'F', 'K'] as const)
+        expect(temperatureAxis(celsius, celsius, unit).ticks.length).toBeLessThan(12);
+    expect(temperatureAxis(-1e300, 1e300, 'C').ticks.length).toBeLessThan(12);
+  });
   it('labels round temperatures inside the axis with the unit', () => {
     const labels = (...args: Parameters<typeof temperatureAxis>) =>
       temperatureAxis(...args).ticks.map((t) => t.label);

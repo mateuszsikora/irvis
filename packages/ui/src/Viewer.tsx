@@ -7,7 +7,8 @@ import type { ByteSource, RecordingPlayer } from '@irvis/core';
 import { PhotoGallery } from './PhotoGallery.tsx';
 import { photoCorrection } from './photos.ts';
 import { AnalysisControls } from './AnalysisControls.tsx';
-import type { Measurement, Reading } from './measurements.ts';
+import { profileLine, type Measurement, type Reading } from './measurements.ts';
+import { LineProfileChart } from './line-profile.ts';
 import { ReadingsChart } from './readings-chart.ts';
 import {
   DRAG_PIXELS,
@@ -202,6 +203,12 @@ export function Viewer({
     chartCanvas = useRef<HTMLCanvasElement>(null),
     chartLegend = useRef<HTMLUListElement>(null);
   const chartRef = useRef<ReadingsChart | null>(null);
+  const profileFigure = useRef<HTMLElement>(null),
+    profileName = useRef<HTMLElement>(null),
+    profileValue = useRef<HTMLSpanElement>(null),
+    profileCanvas = useRef<HTMLCanvasElement>(null);
+  /** The line whose profile is shown; the drawing loop reads it. */
+  const shownLine = useRef<number | null>(null);
   const audio = useRef<AudioContext | null>(null);
   // Adapter capture errors belong to the camera, not a loaded photo.
   // Local errors (including photo rendering failures) still apply to the current view.
@@ -234,10 +241,11 @@ export function Viewer({
    * The live view's orientation and measurements while a photo or recording
    * is open, so that Start brings them back; null while the camera's are shown.
    */
-  const liveView = useRef<Pick<
-    ViewSettings,
-    'rotation' | 'mirrorX' | 'mirrorY' | 'analysis'
-  > | null>(null);
+  const liveView = useRef<{
+    view: Pick<ViewSettings, 'rotation' | 'mirrorX' | 'mirrorY' | 'analysis'>;
+    /** The line whose profile was shown. */
+    line: number | null;
+  } | null>(null);
   /**
    * Shows a photo's or recording's saved orientation and measurements (objects,
    * tracking, highlight, isotherm, threshold, unit and correction), keeping the
@@ -245,7 +253,12 @@ export function Viewer({
    */
   function showSaved(view: ViewStateValues) {
     const { rotation, mirrorX, mirrorY, analysis } = current.current;
-    liveView.current ??= { rotation, mirrorX, mirrorY, analysis: analysis! };
+    liveView.current ??= {
+      view: { rotation, mirrorX, mirrorY, analysis: analysis! },
+      line: shownLine.current,
+    };
+    // Its lines are others, even with the same numbers.
+    shownLine.current = null;
     setSettings((s) => {
       const saved = recordedView(view, {
         ...s,
@@ -322,6 +335,7 @@ export function Viewer({
   const generation = useRef(0);
   useEffect(() => {
     current.current = settings;
+    shownLine.current = profileLine(settings.analysis!, shownLine.current);
   }, [settings]);
   useEffect(() => {
     currentDisplay.current = display;
@@ -336,6 +350,8 @@ export function Viewer({
   useEffect(() => {
     if (!canvas.current || !scale.current || !bounds.current || !warning.current) return;
     if (!chartFigure.current || !chartCanvas.current || !chartLegend.current) return;
+    if (!profileFigure.current || !profileName.current) return;
+    if (!profileValue.current || !profileCanvas.current) return;
     const renderer = new FrameRenderer(
       canvas.current,
       scale.current,
@@ -355,6 +371,15 @@ export function Viewer({
     const chartResized =
       typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => chart.relayout());
     chartResized?.observe(chartCanvas.current);
+    const lineChart = new LineProfileChart(
+      profileFigure.current,
+      profileName.current,
+      profileValue.current,
+      profileCanvas.current,
+    );
+    const lineChartResized =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => lineChart.relayout());
+    lineChartResized?.observe(profileCanvas.current);
     // Zoom, window size, scrolling and moving to a screen of another pixel
     // density change where the overlay goes without a new frame.
     const relayout = () => renderer.relayoutOverlay();
@@ -376,6 +401,7 @@ export function Viewer({
       watchDensity();
       relayout();
       chart.relayout();
+      lineChart.relayout();
     }
     watchDensity();
     let previousFrame = latest.current;
@@ -427,7 +453,10 @@ export function Viewer({
         previousColours = colours.current;
         previousDisplay = currentDisplay.current;
       }
-      chart.draw(current.current.analysis!.unit);
+      const { unit } = current.current.analysis!;
+      chart.draw(unit);
+      const line = shownLine.current;
+      lineChart.draw(`Line ${line}`, renderer.followLine(line, lineChart.pointed), unit);
       request = requestAnimationFrame(draw);
     };
     request = requestAnimationFrame(draw);
@@ -437,6 +466,8 @@ export function Viewer({
       chartRef.current = null;
       resized?.disconnect();
       chartResized?.disconnect();
+      lineChart.dispose();
+      lineChartResized?.disconnect();
       stage?.removeEventListener('scroll', relayout);
       density?.removeEventListener('change', densityChanged);
       cancelAnimationFrame(request);
@@ -476,9 +507,10 @@ export function Viewer({
       // The alarm switch stays as it is.
       setSettings((s) => ({
         ...s,
-        ...live,
-        analysis: { ...live.analysis!, alarm: s.analysis!.alarm },
+        ...live.view,
+        analysis: { ...live.view.analysis!, alarm: s.analysis!.alarm },
       }));
+      shownLine.current = live.line;
       setAnalysisRevision((value) => value + 1);
     }
     setCommandSession((value) => value + 1);
@@ -993,6 +1025,14 @@ export function Viewer({
             <figure ref={chartFigure} className="readings-chart" hidden>
               <canvas ref={chartCanvas} role="img" aria-label="Readings of the last minute" />
               <ul ref={chartLegend} className="chart-legend" aria-label="Chart legend" />
+            </figure>
+            {/* LineProfileChart shows, fills and names all of it, outside React. */}
+            <figure ref={profileFigure} className="readings-chart line-profile" hidden>
+              <figcaption>
+                <strong ref={profileName} />
+                <span ref={profileValue} />
+              </figcaption>
+              <canvas ref={profileCanvas} role="slider" tabIndex={0} />
             </figure>
             {!imageView &&
               !Object.values(settings.analysis!.tracking).some(Boolean) &&
