@@ -7,6 +7,15 @@ export interface Drawing {
   arcs: { x: number; y: number; radius: number }[];
   /** With the edges its alignment and width give it. */
   texts: { text: string; x: number; y: number; left: number; right: number }[];
+  /** Pictures drawn from another canvas: that canvas's pixels then, and the arguments after it. */
+  images: { pixels: Pixels | null; at: number[]; smooth: unknown }[];
+  /** What `putImageData` put here last; clearing leaves it. */
+  pixels: Pixels | null;
+}
+export interface Pixels {
+  data: number[];
+  width: number;
+  height: number;
 }
 
 /**
@@ -18,7 +27,7 @@ export function recordCanvases(character = 5): (canvas: HTMLCanvasElement) => Dr
   function recording(canvas: HTMLCanvasElement) {
     let entry = drawings.get(canvas);
     if (entry) return entry;
-    const drawing: Drawing = { lines: [], arcs: [], texts: [] };
+    const drawing: Drawing = { lines: [], arcs: [], texts: [], images: [], pixels: null };
     let path: [number, number][][] = [];
     let at = { scale: 1, x: 0, y: 0 };
     const place = (x: number, y: number): [number, number] => [
@@ -44,6 +53,14 @@ export function recordCanvases(character = 5): (canvas: HTMLCanvasElement) => Dr
         drawing.lines = [];
         drawing.arcs = [];
         drawing.texts = [];
+        drawing.images = [];
+      },
+      putImageData: ({ data, width, height }: ImageData) => {
+        drawing.pixels = { data: Array.from(data), width, height };
+      },
+      drawImage: (source: HTMLCanvasElement, ...at: number[]) => {
+        const smooth = known['imageSmoothingEnabled'];
+        drawing.images.push({ pixels: recording(source).drawing.pixels, at, smooth });
       },
       beginPath: () => (path = []),
       moveTo: (x: number, y: number) => path.push([place(x, y)]),
@@ -82,8 +99,10 @@ export function recordCanvases(character = 5): (canvas: HTMLCanvasElement) => Dr
   ) {
     return (kind === '2d' ? recording(this).context : null) as CanvasRenderingContext2D | null;
   } as typeof HTMLCanvasElement.prototype.getContext);
-  vi.stubGlobal('ImageData', function (data: Uint8ClampedArray, width: number, height: number) {
-    return { data, width, height };
+  vi.stubGlobal('ImageData', function (first: Uint8ClampedArray | number, ...size: number[]) {
+    if (typeof first !== 'number') return { data: first, width: size[0], height: size[1] };
+    const [height] = size as [number];
+    return { data: new Uint8ClampedArray(first * height * 4), width: first, height };
   });
   return (canvas) => recording(canvas).drawing;
 }

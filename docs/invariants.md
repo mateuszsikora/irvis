@@ -405,7 +405,7 @@ Invariants 1 to 14 belong to the documentation contract, 15 to 17 to the archite
   - `packages/ui/test/colours.test.ts::colour modes::gives no difference to a pixel uncertain now or in the reference`
 - **95.** Difference and Peak hold change only the colours of the picture: readings, their chart, alarm, isotherm, photos and recording frames are the same as in Temperature, photos and recordings open in Temperature, and exports are drawn in it.
   - `packages/ui/test/colours.test.ts::colour modes::keeps readings, alarm, isotherm, photos and recording frames the same in every mode`
-  - `packages/ui/test/colour-modes.test.tsx::colour mode controls::open a photo in Temperature, with the other modes unavailable until Start`
+  - `packages/ui/test/colour-modes.test.tsx::colour mode controls::open a photo in Temperature, with the other modes unavailable until the next frame of a camera`
   - `packages/ui/test/colour-modes.test.tsx::colour mode controls::open a recording in Temperature and start again when it moves to another time, not on Stop`
   - `packages/ui/test/colour-modes.test.tsx::colour mode controls::export an MP4 in Temperature whatever is on screen`
 - **96.** The reference and the peaks start again from the next frame after every change other than the scene that can move the readings, except a shutter calibration, which the camera does not report, and after no change of display or measurements, nor Stop.
@@ -455,3 +455,23 @@ Invariants 1 to 14 belong to the documentation contract, 15 to 17 to the archite
   - `packages/ui/test/measurements.test.ts::line whose profile is shown::stays the last one when a point, an area or nothing is selected`
   - `packages/ui/test/measurements.test.ts::line whose profile is shown::is the first one when none was shown or the last one was deleted`
   - `packages/ui/test/line-profile-viewer.test.tsx::line profile in the viewer::shows the lines of a photo, and the line of the camera again after Start`
+- **105.** The map of a line holds the temperatures its profile showed, one column per frame time and none for a redraw, over at most the last minute of the frames' own time. A frame lasts until the next one, at most a second; uncertain pixels, pixels without a temperature and time without frames stay empty. A frame without readings is a gap in the map and does not hide it.
+  - `packages/ui/test/line-history.test.ts::line history::holds the certain temperatures of the profile, and nothing for the other pixels`
+  - `packages/ui/test/line-history.test.ts::line history::holds only the window, and the frame that still fills its start`
+  - `packages/ui/test/line-history.test.ts::line history::fills the time up to the next frame at irregular times, but at most a second`
+  - `packages/ui/test/line-history.test.ts::line history::shows the newest of several frames on a column, the same one while the window moves on`
+  - `packages/ui/test/line-history.test.ts::line history::replaces a frame that is drawn again`
+  - `packages/ui/test/line-map.test.ts::line map::leaves uncertain pixels, pixels without a temperature and time without frames empty`
+  - `packages/ui/test/line-map-viewer.test.tsx::line map in the viewer::stays on screen with its place and focus through a frame without readings`
+- **106.** The colours of the map of a line are those of the picture in Temperature, whatever the colour mode, and a change of the palette or the range colours the whole map again from its temperatures.
+  - `packages/ui/test/line-map.test.ts::line map::recolours old values from their temperatures when the palette or the range changes`
+  - `packages/ui/test/line-map.test.ts::line map of rendered frames::has the colours of the picture in Temperature`
+  - `packages/ui/test/line-map.test.ts::line map of rendered frames::is the same in every colour mode`
+- **107.** The map of a line starts again for the reasons of the readings chart and when the line, its end pixels or the frame size change, but not for the palette, range, unit, colour mode, rotation or mirroring. A photo has none.
+  - `packages/ui/test/line-history.test.ts::line history::starts again for another source, time, line or frame size`
+  - `packages/ui/test/line-map-viewer.test.tsx::line map in the viewer::goes on through changes of the palette, range, unit, colours, rotation and mirroring`
+  - `packages/ui/test/line-map-viewer.test.tsx::line map in the viewer::starts again for another line, a line that is moved and another frame size`
+  - `packages/ui/test/line-map-viewer.test.tsx::line map in the viewer::stays after Stop and starts again with the next session`
+  - `packages/ui/test/line-map-viewer.test.tsx::line map in the viewer::follows a recording, stands still while paused, and starts again when moved back or for another file`
+  - `packages/ui/test/line-map-viewer.test.tsx::line map in the viewer::is unavailable for a photo, and back with the camera`
+  - `packages/ui/test/line-map-viewer.test.tsx::line map in the viewer::is back with the first frame of a recording opened after a photo`

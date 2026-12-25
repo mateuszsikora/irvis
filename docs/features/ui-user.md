@@ -12,7 +12,7 @@ The header holds Source, a refresh button with circular arrows (tooltip and acce
 
 The image, temperature scale and display toolbar occupy the main area. The right panel holds palettes, range and orientation; on narrow screens it moves below the image. Clear/Smooth/Sharp, Automatic/Manual and rotation angles use directly visible buttons with a selected state. Camera commands is an expandable section. Measurement controls are in the settings panel.
 
-Below the display toolbar sit three cards. **Readings** holds the `Track min`, `Track max` and `Track centre` shortcuts (highlighted while on), the alarm status (`Alarm disabled`, `Alarm enabled — below threshold` in green or `Alarm triggered` in red) and the readings themselves, one per line. While no tracking shortcut is on and no measurement is added, it says `Turn on a tracking shortcut or add a measurement to see readings.`; with a shortcut on, the readings stay empty until the first frame arrives. Under the readings a [chart](#watch-readings-over-the-last-minute) shows their last minute, and with a line added, another one shows the [temperature along it](#see-the-temperature-along-a-line). **Photos** holds `Capture photo`, `Open thermal photo` and `Gallery`, with All, Photos and Videos buttons on the right that filter the gallery and the recording list. **Recordings** holds recording, playback and MP4 export (see [Record, play and export video](#record-play-and-export-video)). In a mode without temperature data the Readings card is not shown.
+Below the display toolbar sit three cards. **Readings** holds the `Track min`, `Track max` and `Track centre` shortcuts (highlighted while on), the alarm status (`Alarm disabled`, `Alarm enabled — below threshold` in green or `Alarm triggered` in red) and the readings themselves, one per line. While no tracking shortcut is on and no measurement is added, it says `Turn on a tracking shortcut or add a measurement to see readings.`; with a shortcut on, the readings stay empty until the first frame arrives. Under the readings a [chart](#watch-readings-over-the-last-minute) shows their last minute, and with a line added, another one shows the [temperature along it](#see-the-temperature-along-a-line), now or [over the last minute](#see-a-line-over-the-last-minute). **Photos** holds `Capture photo`, `Open thermal photo` and `Gallery`, with All, Photos and Videos buttons on the right that filter the gallery and the recording list. **Recordings** holds recording, playback and MP4 export (see [Record, play and export video](#record-play-and-export-video)). In a mode without temperature data the Readings card is not shown.
 
 ## Watch a mode without temperature data
 
@@ -59,7 +59,7 @@ While Difference or Peak hold is on, its name stands in an orange frame above th
 
 In Difference, no change always has the middle colour of the palette, warmer is towards its hot end and colder towards its cold end. The colour bar shows the change in the chosen unit with a sign, for example `-5.0 °C — +5.0 °C`, which is `-9.0 °F — +9.0 °F`. The range fits the largest change in the image, but is never narrower than ten times the camera's measured noise in each direction, ±0.75 °C for the InfiRay P2 Pro (shown as `-0.8 °C — +0.8 °C`), so that noise alone does not fill the palette. That noise was measured in high gain; noise in low gain has not been measured. Difference does not use the manual range or Lock scale: View settings hides them, and they are back unchanged in the other modes. Peak hold uses the automatic, manual or locked range as Temperature does; its automatic range follows the peaks.
 
-Only the colours of the image change. Readings and their chart, the profile of a line, markers, labels, the alarm and `Isotherm above threshold` always use the current temperatures. Photos and recordings made in any mode hold the same temperatures and open in Temperature, and PNG and MP4 exports show temperatures.
+Only the colours of the image change. Readings and their chart, the profile of a line and its map, markers, labels, the alarm and `Isotherm above threshold` always use the current temperatures. Photos and recordings made in any mode hold the same temperatures and open in Temperature, and PNG and MP4 exports show temperatures.
 
 The reference and the peaks start again by themselves from the next frame when something other than the scene changes the readings: a new Start, another source, camera profile or video mode, host correction, the camera's own emissivity, reflected temperature or other correction, the camera's gain or Declared gain, and moving a recording to another time. The palette, unit, orientation and measurements do not start them again, and neither does Stop, so you can stop and look at the result.
 
@@ -116,6 +116,30 @@ The name above the chart, such as `Line 2`, says which line it is: the selected 
 Point at the profile to see the position and the temperature there above the chart, such as `37.5 px · 21.4 °C`, and a ring around the same place on the image. With a finger, touch the chart and move sideways. From the keyboard, move the focus to the chart with Tab, then use the arrow keys for the next or previous pixel, Page Up and Page Down for ten pixels, and Home and End for the ends of the line. The ring disappears when the pointer or the focus leaves the chart. A screen reader reads the place when you press a key, not every time the temperature there changes.
 
 The profile follows the camera, the demo, a recording being played and a line being dragged, and it also works for a paused recording and a photo. It shows current temperatures in Difference and Peak hold too. It is hidden without a line and in a mode without temperature data. The profile, the signs and the ring are not part of photos, recordings or exports.
+
+## See a line over the last minute
+
+The buttons above the profile of a line switch between **Profile** (default), the current frame, and **Last minute**, a map of the whole line over the last 60 seconds. The map shows how heat spreads along the line, for example along a trace on a circuit board, a pipe or underfloor heating.
+
+- The horizontal axis is time. It covers the last 60 seconds and ends at the newest frame, `now`.
+- The vertical axis is the position along the line, from its start, `A`, at the top to its end, `B`, at the bottom, in the same pixels as on the profile.
+- The colour is the temperature. The bar above the map shows the colours with the lowest and highest temperature of the range, in the unit chosen in `Temperature unit`. They are the palette and the range of [Temperature](#see-what-changed-or-how-hot-each-spot-got): in that mode a colour means the same on the map and in the image. In Difference and Peak hold the image has other colours and the map stays as it is.
+- Uncertain pixels, pixels without a temperature and times without frames are empty and show the background. A frame fills the time up to the next one, but at most 1 second. While the camera gives no readings, for example during a change of its gain, the profile is hidden, but the map stays and has a gap there.
+
+Changing the palette or the range colours the whole map again from the temperatures. With the automatic range this happens in every frame, so the colour of an old temperature changes when the scene gets warmer or colder; `Lock scale` or a manual range keeps the colours still.
+
+Point at the map to see the time, the position and the temperature there, such as `−12.4 s · 37.5 px · 21.4 °C`, and a ring around the same position on the image. The ring on the image marks the position only: the image shows the current frame. With a finger, touch the map and move sideways. From the keyboard, move the focus to the map with Tab, then use the left and right arrow keys for a second earlier or later (with Shift a tenth of a second), Home and End for the start of the minute and the newest frame, the up and down arrow keys for the previous or next pixel of the line, and Page Up and Page Down for ten pixels. A place without a temperature says `no certain temperature`, and a time without frames `no frame`.
+
+On a screen with fewer columns than there were frames in the minute, each column shows the newest of its frames. The map has a row for every pixel of any line on a 256 × 192 image. Only when the page is zoomed out below 100 % can a long line have more pixels than there are rows; then some are not drawn, and the profile shows them all.
+
+The history is collected while the line's profile or map is shown, so the map already has the past when you switch to it. It follows the camera, the demo and a recording being played, in the recording's own time, and stands still while playback is paused or after Stop. It starts again:
+
+- when you press Start, open another recording or move a recording back, and when more than a minute lies between two frames, like the [chart of the readings](#watch-readings-over-the-last-minute);
+- when another line is shown, the line is moved or resized, or the size of the frame changes.
+
+The palette, range, unit, colour mode, rotation and mirroring do not start it again. Neither does a change of the host correction: it applies from that frame on, and the earlier temperatures stay as the profile showed them.
+
+A photo has only one frame, so **Last minute** is disabled for it (`The last minute needs more than one frame; a photo has one.`) and its profile is shown. The map is not stored in photos or recordings and cannot be exported.
 
 ## Apply host correction
 

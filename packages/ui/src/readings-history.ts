@@ -10,6 +10,22 @@ export interface Sample {
 }
 
 /**
+ * Whether a frame of `source` at `time` cannot continue a history of `before`
+ * whose newest frame is of the time `newest`: it comes from another source, it
+ * is older, or there is more than the window between the two.
+ */
+export function startsAgain(
+  before: object | null,
+  newest: number | undefined,
+  source: object,
+  time: number,
+): boolean {
+  return (
+    source !== before || (newest !== undefined && (time < newest || time - newest > WINDOW_MS))
+  );
+}
+
+/**
  * The readings of the last minute, one sample per frame. It holds the numbers
  * the readings show and computes none. Time is the frames' own, so it stands
  * still while no frames come.
@@ -35,11 +51,7 @@ export class ReadingsHistory {
    * ones it had, so the end of the chart always matches the readings.
    */
   add(source: object, time: number, readings: readonly Reading[]) {
-    const newest = this.kept.at(-1);
-    if (
-      source !== this.source ||
-      (newest && (time < newest.time || time - newest.time > WINDOW_MS))
-    ) {
+    if (startsAgain(this.source, this.kept.at(-1)?.time, source, time)) {
       this.clear();
       this.source = source;
     }
