@@ -26,6 +26,8 @@ export interface Overlay {
  * and `unit` target pixels per overlay unit. In overlay units a line is 1
  * wide, a cross 7 across and a label 8 px sans-serif text. Labels stay
  * inside `labels`, a rectangle in target pixels, by default the picture.
+ * With `onSurface` the picture is not flat: it gives the place on the target of
+ * a point of the unrotated image, and `left`, `top` and `scale` are not used.
  */
 export interface OverlayPlacement {
   left: number;
@@ -33,6 +35,7 @@ export interface OverlayPlacement {
   scale: number;
   unit: number;
   labels?: { left: number; top: number; width: number; height: number };
+  onSurface?: (x: number, y: number) => { x: number; y: number };
 }
 
 /**
@@ -217,9 +220,22 @@ export function drawOverlay(
 ): void {
   const { image, orientation } = overlay;
   const { left, top, scale, unit } = at;
-  const target = (x: number, y: number) => {
-    const p = orientedPoint({ x, y }, image, orientation);
-    return { x: left + p.x * scale, y: top + p.y * scale };
+  const target =
+    at.onSurface ??
+    ((x: number, y: number) => {
+      const p = orientedPoint({ x, y }, image, orientation);
+      return { x: left + p.x * scale, y: top + p.y * scale };
+    });
+  /** Goes on to `b` from `a`, along the ground when it is not flat. */
+  const lineTo = (a: { x: number; y: number }, b: { x: number; y: number }) => {
+    // Two steps for each pixel follow a peak of one.
+    const steps = at.onSurface
+      ? Math.max(1, Math.ceil(2 * Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y))))
+      : 1;
+    for (let i = 1; i <= steps; i++) {
+      const p = target(a.x + ((b.x - a.x) * i) / steps, a.y + ((b.y - a.y) * i) / steps);
+      ctx.lineTo(p.x, p.y);
+    }
   };
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -230,14 +246,28 @@ export function drawOverlay(
     ctx.beginPath();
     if (shape.kind === 'Area') {
       // Along the outer edges of the area's pixels.
-      const a = target(shape.area.x, shape.area.y);
-      const b = target(shape.area.x + shape.area.width, shape.area.y + shape.area.height);
-      ctx.rect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+      const { x, y, width, height } = shape.area;
+      const [right, bottom] = [x + width, y + height];
+      const a = target(x, y);
+      if (at.onSurface) {
+        const corners = [
+          { x, y },
+          { x: right, y },
+          { x: right, y: bottom },
+          { x, y: bottom },
+        ];
+        ctx.moveTo(a.x, a.y);
+        corners.forEach((corner, i) => lineTo(corner, corners[(i + 1) % 4]!));
+        ctx.closePath();
+      } else {
+        const b = target(right, bottom);
+        ctx.rect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+      }
     } else {
-      const a = target(shape.from.x + 0.5, shape.from.y + 0.5);
-      const b = target(shape.to.x + 0.5, shape.to.y + 0.5);
+      const from = { x: shape.from.x + 0.5, y: shape.from.y + 0.5 };
+      const a = target(from.x, from.y);
       ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
+      lineTo(from, { x: shape.to.x + 0.5, y: shape.to.y + 0.5 });
     }
     ctx.stroke();
   }

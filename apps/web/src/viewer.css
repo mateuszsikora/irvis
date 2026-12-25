@@ -300,6 +300,17 @@ h2 {
 .view-stage:not(.has-frame) canvas {
   visibility: hidden;
 }
+.surface-stage {
+  cursor: grab;
+}
+.surface-stage:active {
+  cursor: grabbing;
+}
+/* Inside: the stage cuts off what lies beyond its edge. */
+.surface-stage:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
 .empty-view {
   position: absolute;
   inset: 0;
@@ -395,6 +406,17 @@ h2 {
 .zoom-control select {
   width: 94px;
   font-size: 12px;
+}
+.surface-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding-bottom: 8px;
+}
+.surface-toolbar input[type='range'] {
+  width: 160px;
+  accent-color: var(--accent);
 }
 .segmented {
   display: flex;

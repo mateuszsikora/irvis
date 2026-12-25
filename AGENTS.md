@@ -41,7 +41,7 @@ Every commit and pull request that changes behaviour lands its documentation in 
 
 - Test files and bumps of an Action, a hook or a dependency version need no documentation. Neither do `docs/`, this file, `CONTRIBUTING.md`, the PR template and `.agents/` or `.claude/`; the full list is in [docs/features/README.md](docs/features/README.md#left-out-on-purpose).
 - For the cross-runtime parity scenario or its comparison contract, run `npm run test:parity` with Playwright Chromium/WebKit installed and a display for Electron.
-- For the Sharp rendering, run `npm run test:gpu` with Playwright Chromium/WebKit installed on a computer with a graphics processor.
+- For the Sharp rendering or the 3D view, run `npm run test:gpu` with Playwright Chromium/WebKit installed on a computer with a graphics processor.
 - For media storage, recording or export, run `node packages/media/test/browser.mjs` with Playwright Chromium installed and ffprobe on PATH.
 - Verify with `npm run docs-check` before finishing. `SKIP_DOCS_CHECK=1` works only locally; CI ignores it.
 - Planned work, milestones and acceptance criteria: [docs/roadmap.md](docs/roadmap.md); read it before starting a milestone PR. It is a plan, not a description of the code.

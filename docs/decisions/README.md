@@ -111,3 +111,5 @@ Read this index before deciding anything: it tells you cheaply whether the quest
 | [Sharp uses a Catmull-Rom filter held between neighbouring pixels](architecture.md#sharp-uses-a-catmull-rom-filter-held-between-neighbouring-pixels) | [architecture.md](architecture.md) | decided (#81) |
 | [A line's profile is the line its readings measured](architecture.md#a-lines-profile-is-the-line-its-readings-measured) | [architecture.md](architecture.md) | decided (#86) |
 | [A line over time is a flat map of stored temperatures](architecture.md#a-line-over-time-is-a-flat-map-of-stored-temperatures) | [architecture.md](architecture.md) | decided (#87) |
+| [A height in 3D is the place in the colour range](architecture.md#a-height-in-3d-is-the-place-in-the-colour-range) | [architecture.md](architecture.md) | decided (#88) |
+| [Heights in 3D are smoothed in space and time within the noise](architecture.md#heights-in-3d-are-smoothed-in-space-and-time-within-the-noise) | [architecture.md](architecture.md) | decided (#88) |

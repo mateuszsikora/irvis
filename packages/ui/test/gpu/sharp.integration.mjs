@@ -1,54 +1,10 @@
 // The Sharp shader on a real graphics device, in Chromium and WebKit:
-// docs/guides/testing.md#sharp-on-a-graphics-device
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { createServer } from 'vite';
-import { chromium, webkit } from 'playwright';
+// docs/guides/testing.md#sharp-and-3d-on-a-graphics-device
+import { describe, expect, it } from 'vitest';
+import { writeFile } from 'node:fs/promises';
 import { paletteLut } from '@irvis/core';
 import { imagePixel } from '../../src/pointer.ts';
-
-const OUTPUT = '.context/gpu';
-const engines = {};
-let server, url;
-
-async function open(browser, options = {}) {
-  const page = await browser.newPage(options);
-  const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`${url}packages/ui/test/gpu/index.html`);
-  await page.waitForFunction(() => !!globalThis.gpu, null, { timeout: 30000 });
-  return { page, errors };
-}
-
-beforeAll(async () => {
-  await mkdir(OUTPUT, { recursive: true });
-  server = await createServer({
-    configFile: false,
-    esbuild: { jsx: 'automatic' },
-    root: resolve('.'),
-    server: { port: 0 },
-    logLevel: 'error',
-  });
-  await server.listen();
-  url = server.resolvedUrls.local[0];
-  // Both settle before a failure ends the setup, so that afterAll closes what was launched.
-  const opened = await Promise.allSettled(
-    Object.entries({ chromium, webkit }).map(async ([name, type]) => {
-      const browser = await type.launch(
-        // Headless Chromium otherwise draws in software, which Sharp refuses.
-        name === 'chromium' ? { channel: 'chromium', args: ['--enable-gpu'] } : {},
-      );
-      engines[name] = { browser };
-      Object.assign(engines[name], await open(browser));
-    }),
-  );
-  for (const { status, reason } of opened) if (status === 'rejected') throw reason;
-});
-afterAll(async () => {
-  await Promise.all(Object.values(engines).map(({ browser }) => browser.close()));
-  await server?.close();
-});
+import { engines, open, OUTPUT } from './browsers.mjs';
 
 /** Runs `check` with a way to draw, in every browser. */
 async function everywhere(check) {

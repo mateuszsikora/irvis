@@ -846,3 +846,33 @@ Of several frames on one column the newest is shown, not their mean, so that eve
 The map is a 2D canvas that is drawn as a whole for each frame. That takes about 5 ms on a wide window, and a changed range recolours everything anyway.
 
 **Rejected:** a 3D surface, because ridges hide what is behind them, and it needs controls to turn it; moving the old image aside and adding one column, because a change of the range would leave old colours; WebGL as for Sharp, because the work is small enough without it and another graphics context can fail; measuring the line in frames kept for a minute, because 1500 frames take far more memory and the correction may have changed since; a chart library, for the reason given for the readings chart; keeping the history through a move of the line, for the reason above; a selectable window, maps of several lines, storing or exporting the map and computing it from a whole recording, all left out of #87.
+
+## A height in 3D is the place in the colour range
+
+Status: decided (#88)
+
+The 3D view raises each pixel to the place of its value in the range of the colour bar: the lower bound is the floor, the upper one the top, and values outside lie flat there. Height and colour then say the same thing, the colour bar is the scale of both, and a manual range or Lock scale holds the heights as it holds the colours. Only an automatic range is [steadied within the noise](#heights-in-3d-are-smoothed-in-space-and-time-within-the-noise) for the heights. In Difference and Peak hold the heights follow by themselves, because the colours do. How tall the range stands is the user's choice and has no unit, because the view is for looking and not for measuring.
+
+It is one more picture of what the flat view draws. The colours are the pixels of the Clear picture, so isotherm, highlighted area and uncertain overlay need no rule of their own, and a hole is where that picture is transparent. Level ground has exactly its colours. Light only darkens a slope or adds a little white, never another hue, so a colour can still be found on the colour bar.
+
+Measurements are drawn over the surface with the overlay of the flat picture, whose place comes from the matrix that the shader uses. They stay visible behind a peak: a label that vanishes while the surface turns would be worse than one that shows through. Placing them stays in the flat picture, where a click names one pixel; on a surface it can mean the peak or what is behind it.
+
+It uses WebGL 2 for the reasons and with the refusal of software rendering that [Sharp](#sharp-interpolates-temperatures-on-the-gpu-with-webgl-2) has, and shares its code for the graphics device.
+
+**Rejected:** heights in degrees of a fixed scale, because a scene of 2 °C would be flat and one of 200 °C a wall; heights from the coldest to the warmest pixel whatever the range, because they would contradict the colours and move under Lock scale; a camera that flies closer instead of zooming, because it could end inside a peak; moving the surface sideways, because it could then be lost from sight; hiding or fading markers behind peaks, for the reason above; a library such as three.js, because one grid and one matrix need none. A real depth model, contours on the surface, placing measurements in 3D and recording or exporting the view are left out of #88.
+
+## Heights in 3D are smoothed in space and time within the noise
+
+Status: decided (#88)
+
+An even scene fills the automatic range with noise, and as heights that noise would be a field of trembling needles. The colours keep every value, as in Sharp, but the heights are made of calmed ones. In space they use the average that [contours](#sharp-uses-a-catmull-rom-filter-held-between-neighbouring-pixels) follow: it keeps slopes, edges and details of more than 5 × NETD, also one pixel wide. Two things differ. The image is mirrored beyond its border, because corners have no opposite pixels and would tremble with all their noise; that moves a slope at the border by less than the noise, which a height may do and a contour may not. And a detail between 3.5 and 5 × NETD rises gradually, because a pixel near a hard limit would jump up and down with its noise.
+
+What is left still differs from frame to frame. So the heights follow a change within the noise slowly, a tenth of it for each frame, and one of 3 × NETD at once. A hot object appears without delay, and the lag of a small change is never more than that limit. Frames that are not to be compared, such as a photo after the live picture or a difference from a new reference, start anew: nothing would follow on a still picture, and the lag would stay.
+
+The bounds of an automatic range are the coldest and the warmest pixel, so their noise moves every height at once. On an even scene with the noise of the InfiRay P2 Pro the whole surface went up or down by 2% of its height for each frame, and by up to 6%. The heights therefore take an automatic range that follows by the same rule, which leaves 0.2% and at most 1%. The colours keep the range of the colour bar, so a height can differ from it by less than the limit of 3 × NETD. A range that the user holds is not touched.
+
+The numbers were tried on the recorded wall in `fixtures/infiray-p2pro/static-wall/`, where some pixels always differ from their neighbours. With details from 2.5 × NETD 262 pixels stood out by more than 0.1 K and 23 for each frame moved by as much; from 3.5 it was 67 and 12, of 49,152. A few pixels of that camera around the limit still move.
+
+An uncertain pixel gets the mean of the certain pixels around it, ring by ring over any distance, so a large area beyond the sensor's range is a plain as high as its edge. A camera without a known NETD counts as 0.1 K, a tenth of what [Difference](#the-range-of-a-difference-is-at-least-ten-times-the-netd) assumes, because no smoothing would leave the needles.
+
+**Rejected:** leaving the automatic range as it is and asking for Lock scale, because the default would tremble; ignoring changes of its bounds within the noise, because an old extreme would then stay; steadying the range of the colours too, because the colour bar shows the bounds of the frame; calming in time before space, because on the same wall more pixels stood out (100) and moved (21); a mean over the last frames, because everything that moves would leave a trail; smoothing the colours too, because it would be a noise reduction the user did not ask for; smoothing on the GPU, because Sharp has the filter on the CPU and it fits the time of a frame.

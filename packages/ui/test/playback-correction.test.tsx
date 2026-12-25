@@ -24,6 +24,7 @@ vi.mock('../src/render.ts', async (original) => ({
   ...(await original<typeof import('../src/render.ts')>()),
   FrameRenderer: class {
     followLine = () => null;
+    lookFrom = () => false;
     draw = draw;
     dispose = () => {};
   },

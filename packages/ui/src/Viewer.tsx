@@ -54,7 +54,10 @@ import {
   type Rendering,
   type ViewSettings,
 } from './render.ts';
-import { CONTOUR_STEPS, sharpProblem, type ContourStep } from './sharp.ts';
+import { CONTOUR_STEPS, type ContourStep } from './sharp.ts';
+import { SurfaceStage } from './SurfaceStage.tsx';
+import { FIRST_VIEW, HEIGHT_STEP, VIEW_LIMITS, type SurfaceView } from './surface-view.ts';
+import { noWebGl2, webGl2Available } from './webgl.ts';
 
 const COLOUR_MODES: readonly { mode: ColourMode; label: string }[] = [
   { mode: 'temperature', label: 'Temperature' },
@@ -128,9 +131,19 @@ export function Viewer({
   }
   // Outside ViewSettings as well: it changes the screen only.
   const [display, setDisplay] = useState<Display>(initialDisplay);
-  const [sharpUnsupported] = useState(sharpProblem);
+  const [gpu] = useState(webGl2Available);
   /** Why Sharp did not start or stopped, until a rendering is chosen again. */
   const [sharpStopped, setSharpStopped] = useState('');
+  /** The same for 3D, until Flat or 3D is chosen again. */
+  const [surfaceStopped, setSurfaceStopped] = useState('');
+  // From where 3D is seen: a ref for the drawing loop, as it changes with every
+  // move of the pointer. Only the height has a control that shows it.
+  const surfaceView = useRef<SurfaceView>(FIRST_VIEW);
+  const [surfaceHeight, setSurfaceHeight] = useState(FIRST_VIEW.height);
+  function lookFrom(view: SurfaceView) {
+    surfaceView.current = view;
+    setSurfaceHeight(view.height);
+  }
   // The readings are a photo's, until the first frame of another source: one
   // frame, with nothing to compare it with.
   const [still, setStill] = useState(false);
@@ -329,6 +342,7 @@ export function Viewer({
   }
   const canvas = useRef<HTMLCanvasElement>(null),
     overlay = useRef<HTMLCanvasElement>(null),
+    surfaceHost = useRef<HTMLDivElement>(null),
     scale = useRef<HTMLCanvasElement>(null);
   const bounds = useRef<HTMLOutputElement>(null),
     warning = useRef<HTMLParagraphElement>(null);
@@ -387,6 +401,15 @@ export function Viewer({
         setDisplay((d) => ({ ...d, rendering: 'clear' }));
         setSharpStopped(message);
       },
+      surfaceHost.current
+        ? {
+            host: surfaceHost.current,
+            onStopped: (message) => {
+              setDisplay((d) => ({ ...d, surface: false }));
+              setSurfaceStopped(message);
+            },
+          }
+        : undefined,
     );
     rendererRef.current = renderer;
     const chart = new ReadingsChart(chartFigure.current, chartCanvas.current, chartLegend.current);
@@ -451,6 +474,8 @@ export function Viewer({
           previousSettings !== current.current ||
           previousColours !== colours.current ||
           previousDisplay !== currentDisplay.current);
+      const turned = renderer.lookFrom(surfaceView.current);
+      if (turned && !redraw) renderer.redrawOverlay();
       // A frame that cannot be drawn has no readings: a gap in the charts.
       let readings: Reading[] | null = [];
       if (redraw) {
@@ -616,9 +641,15 @@ export function Viewer({
   const viewMode = session?.mode ?? findVideoMode(profile, modeId);
   // The camera's picture without temperatures; a photo or recording opened over it has them.
   const imageView = viewMode?.layout === null && !photoName;
-  const noSharp =
-    sharpUnsupported ??
-    (imageView ? 'Sharp needs temperatures, and this video mode has none.' : null);
+  const unavailable = (view: string) =>
+    !gpu
+      ? noWebGl2(view)
+      : imageView
+        ? `${view} needs temperatures, and this video mode has none.`
+        : null;
+  const noSharp = unavailable('Sharp'),
+    noSurface = unavailable('3D');
+  const surface = !!display.surface && !noSurface;
   // Sharp chosen for a photo shows as Clear in an image-only view opened after it.
   const rendering = noSharp && display.rendering === 'sharp' ? 'clear' : display.rendering;
   // The profile's camera commands are for its own modes; another may be another camera's.
@@ -817,10 +848,15 @@ export function Viewer({
                 </strong>
               )}
               <span>
-                {RENDERINGS.find((r) => r.rendering === rendering)?.label} · {settings.rotation}°
+                {surface ? '3D' : RENDERINGS.find((r) => r.rendering === rendering)?.label} ·{' '}
+                {settings.rotation}°
               </span>
             </div>
-            <div className={`view-stage ${hasFrame ? 'has-frame' : ''}`}>
+            <div
+              className={`view-stage ${hasFrame ? 'has-frame' : ''}`}
+              // The flat picture keeps its size and place under the surface.
+              style={surface ? { overflow: 'hidden' } : undefined}
+            >
               <canvas
                 ref={canvas}
                 aria-label="Thermal image"
@@ -834,6 +870,7 @@ export function Viewer({
                   width: `${Number(zoom) * 100}%`,
                   height: `${Number(zoom) * 100}%`,
                   maxWidth: Number(zoom) > 1 ? 'none' : '100%',
+                  ...(surface ? { visibility: 'hidden' } : {}),
                   ...(imageView || !hasFrame
                     ? {}
                     : {
@@ -844,6 +881,13 @@ export function Viewer({
                         touchAction: 'manipulation',
                       }),
                 }}
+              />
+              <SurfaceStage
+                host={surfaceHost}
+                hidden={!surface || !hasFrame}
+                view={surfaceView}
+                onView={lookFrom}
+                help="surface-help"
               />
               {/* Measurements at screen resolution, over the picture; see FrameRenderer.redrawOverlay. */}
               <canvas
@@ -948,9 +992,31 @@ export function Viewer({
             </div>
           )}
           <div className="preview-toolbar">
+            <div className="segmented" role="group" aria-label="View">
+              {[false, true].map((solid) => (
+                <button
+                  key={String(solid)}
+                  aria-pressed={surface === solid}
+                  disabled={solid && !!noSurface}
+                  aria-describedby={solid && noSurface ? 'no-surface-help' : undefined}
+                  onClick={() => {
+                    setSurfaceStopped('');
+                    setDisplay((d) => ({ ...d, surface: solid }));
+                  }}
+                >
+                  {solid ? '3D' : 'Flat'}
+                </button>
+              ))}
+            </div>
             <label className="zoom-control">
               Scale
-              <select aria-label="Scale" value={zoom} onChange={(e) => setZoom(e.target.value)}>
+              <select
+                aria-label="Scale"
+                aria-describedby={surface ? 'flat-help' : undefined}
+                disabled={surface}
+                value={zoom}
+                onChange={(e) => setZoom(e.target.value)}
+              >
                 <option value="0.5">50%</option>
                 <option value="1">Fit</option>
                 <option value="2">200%</option>
@@ -961,8 +1027,10 @@ export function Viewer({
                 <button
                   key={value}
                   aria-pressed={rendering === value}
-                  disabled={value === 'sharp' && !!noSharp}
-                  aria-describedby={value === 'sharp' && noSharp ? 'sharp-help' : undefined}
+                  disabled={surface || (value === 'sharp' && !!noSharp)}
+                  aria-describedby={
+                    surface ? 'flat-help' : value === 'sharp' && noSharp ? 'sharp-help' : undefined
+                  }
                   onClick={() => {
                     setSharpStopped('');
                     setDisplay((d) => ({ ...d, rendering: value }));
@@ -987,8 +1055,10 @@ export function Viewer({
                 Contours
                 <select
                   aria-label="Contours"
-                  aria-describedby={rendering === 'sharp' ? undefined : 'contours-help'}
-                  disabled={rendering !== 'sharp'}
+                  aria-describedby={
+                    surface ? 'flat-help' : rendering === 'sharp' ? undefined : 'contours-help'
+                  }
+                  disabled={surface || rendering !== 'sharp'}
                   value={display.contours}
                   onChange={(e) => {
                     const contours = Number(e.target.value) as ContourStep;
@@ -1004,6 +1074,48 @@ export function Viewer({
               </label>
             )}
           </div>
+          {surface && (
+            <>
+              <div className="surface-toolbar">
+                <label className="zoom-control">
+                  Height
+                  <input
+                    type="range"
+                    aria-label="Height"
+                    min={VIEW_LIMITS.height.min * 100}
+                    max={VIEW_LIMITS.height.max * 100}
+                    step={HEIGHT_STEP * 100}
+                    value={Math.round(surfaceHeight * 100)}
+                    onChange={(e) =>
+                      lookFrom({ ...surfaceView.current, height: Number(e.target.value) / 100 })
+                    }
+                  />
+                </label>
+                <button className="chip" onClick={() => lookFrom(FIRST_VIEW)}>
+                  Reset view
+                </button>
+              </div>
+              <p id="surface-help" className="panel-help">
+                The height shows the temperature, not the shape of the object. Drag to turn, use the
+                wheel or a pinch to zoom, or click the image and use the arrow keys, + and −, Page
+                Up and Page Down for the height, and Home to reset the view. To add, move or select
+                measurements on the image, switch to Flat.
+              </p>
+              <p id="flat-help" className="panel-help">
+                Clear, Smooth, Sharp, Contours and Scale apply to the flat picture only.
+              </p>
+            </>
+          )}
+          {surfaceStopped && (
+            <p className="notice" role="alert">
+              {surfaceStopped}
+            </p>
+          )}
+          {noSurface && (
+            <p id="no-surface-help" className="panel-help">
+              {noSurface}
+            </p>
+          )}
           {sharpStopped && (
             <p className="notice" role="alert">
               {sharpStopped}
@@ -1014,7 +1126,7 @@ export function Viewer({
               {noSharp}
             </p>
           )}
-          {!imageView && rendering !== 'sharp' && (
+          {!imageView && !surface && rendering !== 'sharp' && (
             <p id="contours-help" className="panel-help">
               Contours are available in Sharp only.
             </p>

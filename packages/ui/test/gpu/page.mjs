@@ -1,4 +1,4 @@
-// Runs in the browser: draws frames with the real SharpRenderer and reads the
+// Runs in the browser: draws frames with the real renderers and reads the
 // canvas back, and mounts the Viewer with a given frame.
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -6,7 +6,40 @@ import { cameraProfiles } from '@irvis/core';
 import { createReplayBackend } from '@irvis/backend-replay';
 import '../../../../apps/web/src/viewer.css';
 import { contourLevels, SharpRenderer } from '../../src/sharp.ts';
+import { CalmValues, surfaceHeights, SurfaceRenderer } from '../../src/surface.ts';
+import { FIRST_VIEW } from '../../src/surface-view.ts';
 import { Viewer } from '../../src/Viewer.tsx';
+
+/** The canvas's RGBA bytes, row by row from the top. */
+function read(canvas) {
+  const { width, height } = canvas;
+  const copy = Object.assign(globalThis.document.createElement('canvas'), { width, height });
+  const ctx = copy.getContext('2d');
+  ctx.drawImage(canvas, 0, 0);
+  return Array.from(ctx.getImageData(0, 0, width, height).data);
+}
+
+/**
+ * Draws each case, a `frame` with plain arrays seen from `view`, on a canvas of
+ * `size`: the RGBA colours at its `points`, in canvas pixels from the top left.
+ */
+export function surfaces({ size, cases }) {
+  const canvas = Object.assign(globalThis.document.createElement('canvas'), size);
+  const renderer = new SurfaceRenderer(canvas, () => {});
+  try {
+    return cases.map(({ frame, view, points }) => {
+      const heights = Float32Array.from(frame.heights);
+      renderer.draw({ ...frame, heights, rgba: Uint8ClampedArray.from(frame.rgba) }, view);
+      const data = read(canvas);
+      return points.map(({ x, y }) => {
+        const at = (Math.floor(y) * size.width + Math.floor(x)) * 4;
+        return data.slice(at, at + 4);
+      });
+    });
+  } finally {
+    renderer.dispose();
+  }
+}
 
 /**
  * `frame` with plain arrays (null for a value that is missing), `size` of the
@@ -31,44 +64,58 @@ export function sharp({ frame, contours, size, placement }) {
       },
       placement,
     );
-    const copy = Object.assign(globalThis.document.createElement('canvas'), size);
-    const ctx = copy.getContext('2d');
-    ctx.drawImage(canvas, 0, 0);
-    return Array.from(ctx.getImageData(0, 0, size.width, size.height).data);
+    return read(canvas);
   } finally {
     renderer.dispose();
   }
 }
 
-/** Milliseconds for each of `frames` 256 × 192 frames at `size`, until the GPU has drawn it. */
-export function time({ size, frames }) {
+/**
+ * Milliseconds for each of `frames` 256 × 192 frames at `size`, from its values
+ * until the GPU has drawn it, in Sharp with contours or as a surface (`solid`).
+ */
+export function time({ size, frames, solid = false }) {
   const canvas = Object.assign(globalThis.document.createElement('canvas'), size);
-  const renderer = new SharpRenderer(canvas, () => {});
+  const renderer = solid
+    ? new SurfaceRenderer(canvas, () => {})
+    : new SharpRenderer(canvas, () => {});
+  const calm = new CalmValues();
   try {
     const gl = canvas.getContext('webgl2');
     const pixel = new Uint8Array(4);
     const times = [];
+    const image = { width: 256, height: 192 };
+    const orientation = { rotation: 0, mirrorX: false, mirrorY: false };
+    const range = { minCelsius: 17, maxCelsius: 33 };
     for (let f = 0; f < frames; f++) {
       const values = Float64Array.from(
         { length: 256 * 192 },
         (_, i) => 25 + 8 * Math.sin((i % 256) / 9 + f) * Math.cos(i / 256 / 7),
       );
+      const rgba = new Uint8ClampedArray(values.length * 4);
       const start = performance.now();
-      renderer.draw(
-        {
-          width: 256,
-          height: 192,
-          values,
-          kinds: new Uint8Array(values.length),
-          rgba: new Uint8ClampedArray(values.length * 4),
-          range: { minCelsius: 17, maxCelsius: 33 },
-          palette: 'iron',
-          orientation: { rotation: 0, mirrorX: false, mirrorY: false },
-          contours: contourLevels(0.5, 'C', false),
-          noise: 0.0755,
-        },
-        { left: 0, top: 0, scale: size.height / 192 },
-      );
+      if (solid) {
+        const certain = new Uint8Array(values.length).fill(1);
+        const input = { ...image, values, certain, noise: 0.0755 };
+        const made = calm.next({}, 'temperature', input, range, true);
+        const heights = surfaceHeights(made.values, made.range, new Uint8Array(values.length));
+        // Another view each time, as while it is being turned.
+        renderer.draw({ ...image, heights, rgba, orientation }, { ...FIRST_VIEW, turn: f * 6 });
+      } else
+        renderer.draw(
+          {
+            ...image,
+            values,
+            kinds: new Uint8Array(values.length),
+            rgba,
+            range,
+            palette: 'iron',
+            orientation,
+            contours: contourLevels(0.5, 'C', false),
+            noise: 0.0755,
+          },
+          { left: 0, top: 0, scale: size.height / 192 },
+        );
       // Reading a pixel waits for the drawing.
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
       times.push(performance.now() - start);
