@@ -27,6 +27,13 @@ try {
       return stream;
     };
   });
+  // The app stops a recording by itself when storage is too slow: fail with its message
+  // instead of waiting for a Stop button that is disabled by then.
+  const whileRecording = async (action) => {
+    const failure = page.getByText(/Recording error:/);
+    await Promise.race([action(), failure.waitFor({ timeout: 0 })]);
+    assert.deepEqual(await failure.allInnerTexts(), []);
+  };
   await page.goto('http://localhost:4179');
   // An audio pulse and a white frame at the same host timestamp must survive AAC/H.264 muxing.
   const synchronized = await page.evaluate(
@@ -161,15 +168,21 @@ try {
           error = String(e);
         });
         const origin = performance.now();
-        gain.gain.setValueAtTime(0.5, generator.currentTime + 0.3);
-        gain.gain.setValueAtTime(0, generator.currentTime + 0.4);
-        await new Promise((resolve) => setTimeout(resolve, 700));
+        const pulseAt = generator.currentTime + 0.3;
+        gain.gain.setValueAtTime(0.5, pulseAt);
+        gain.gain.setValueAtTime(0, pulseAt + 0.1);
+        // The generator's clock can start late or stall, so read when the pulse really began.
+        while (generator.currentTime < pulseAt && performance.now() - origin < 3000)
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        const expected = (performance.now() - origin) / 1000 - (generator.currentTime - pulseAt);
+        await new Promise((resolve) => setTimeout(resolve, 300));
         await recording.stop();
         if (error) throw new Error(error);
-        const { samples, sampleRate } = alignAudio(sink.bytes(), origin, 700);
+        const { samples, sampleRate } = alignAudio(sink.bytes(), origin, 4000);
         const first = samples.findIndex((value) => Math.abs(value) > 0.1) / sampleRate;
         return {
           first,
+          expected,
           ended: destination.stream.getTracks().every((track) => track.readyState === 'ended'),
         };
       } finally {
@@ -179,7 +192,10 @@ try {
     },
     `/@fs${resolve('.')}`,
   );
-  assert.ok(Math.abs(workletTiming.first - 0.3) < 0.05, `Captured pulse at ${workletTiming.first}`);
+  assert.ok(
+    Math.abs(workletTiming.first - workletTiming.expected) < 0.04,
+    `Captured pulse at ${workletTiming.first}, played at ${workletTiming.expected}`,
+  );
   assert.equal(workletTiming.ended, true);
   const backpressure = await page.evaluate(
     async (root) => {
@@ -286,9 +302,11 @@ try {
   await page.getByText('Demo running', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Check recording storage' }).click();
   await page.getByRole('button', { name: 'Record .irvis', exact: true }).click();
-  await page.getByText(/Recording ·/).waitFor();
-  await page.waitForTimeout(1200);
-  await page.getByRole('button', { name: 'Stop recording', exact: true }).click();
+  await whileRecording(async () => {
+    await page.getByText(/Recording ·/).waitFor();
+    await page.waitForTimeout(1200);
+    await page.getByRole('button', { name: 'Stop recording', exact: true }).click();
+  });
   await page.getByRole('button', { name: 'Open', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Open', exact: true }).click();
   await page.getByRole('button', { name: 'Play recording', exact: true }).waitFor();
@@ -321,9 +339,11 @@ try {
   await page.getByRole('button', { name: 'Check recording storage' }).click();
   await page.getByLabel('Record microphone').check();
   await page.getByRole('button', { name: 'Record .irvis', exact: true }).click();
-  await page.getByText(/Recording ·/).waitFor();
-  await page.waitForTimeout(1600);
-  await page.getByRole('button', { name: 'Stop recording', exact: true }).click();
+  await whileRecording(async () => {
+    await page.getByText(/Recording ·/).waitFor();
+    await page.waitForTimeout(1600);
+    await page.getByRole('button', { name: 'Stop recording', exact: true }).click();
+  });
   await page.getByRole('button', { name: 'Open', exact: true }).waitFor();
   assert.equal(
     await page.evaluate(() =>
@@ -347,7 +367,13 @@ try {
   assert.ok(audioStream);
   assert.equal(audioStream.channels, 1);
   assert.equal(audioStream.sample_rate, '44100');
-  assert.ok(Math.abs(Number(audioStream.duration) - Number(videoStream.duration)) < 0.05);
+  // AAC pads the end by up to two codec frames; the muxer snaps the video to its 25 fps grid,
+  // so the video can end up to half a frame early or late.
+  const padding = Number(audioStream.duration) - Number(videoStream.duration);
+  assert.ok(
+    padding > -0.5 / 25 && padding < (2 * 1024) / 44100 + 0.5 / 25,
+    `AAC lasts ${padding} s longer than the video`,
+  );
   await page.getByRole('button', { name: 'Delete recording', exact: true }).click();
   await page.getByRole('button', { name: 'Open', exact: true }).waitFor({ state: 'detached' });
   await page.getByRole('button', { name: 'Capture photo', exact: true }).click();
@@ -464,8 +490,10 @@ try {
   await page.getByText('Demo running', { exact: true }).waitFor();
   await page.getByLabel('Record microphone').uncheck();
   await page.getByRole('button', { name: 'Record .irvis', exact: true }).click();
-  await page.getByText(/Recording ·/).waitFor();
-  await page.waitForTimeout(1300);
+  await whileRecording(async () => {
+    await page.getByText(/Recording ·/).waitFor();
+    await page.waitForTimeout(1300);
+  });
   const crashedAt = await page.evaluate(() => performance.now());
   const devtools = await context.newCDPSession(page);
   const crashed = page.waitForEvent('crash');
