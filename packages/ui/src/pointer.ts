@@ -69,6 +69,35 @@ export function imagePoint(
   return { x: x + image.width / 2, y: y + image.height / 2 };
 }
 
+/** Where the presented picture lies on a canvas, in its pixels. */
+export interface Placement {
+  left: number;
+  top: number;
+  scale: number;
+}
+
+/**
+ * From a canvas pixel to a point of the unrotated image, in image pixels:
+ * `origin + x × right + y × down`, x and y from the canvas's top-left corner.
+ * Without `at` the canvas is the presented image, a pixel for a pixel.
+ */
+export function imageTransform(
+  image: { width: number; height: number },
+  orientation: Orientation,
+  at: Placement = { left: 0, top: 0, scale: 1 },
+) {
+  const point = (x: number, y: number) =>
+    imagePoint({ x: (x - at.left) / at.scale, y: (y - at.top) / at.scale }, image, orientation);
+  const origin = point(0, 0),
+    x = point(1, 0),
+    y = point(0, 1);
+  return {
+    origin: [origin.x, origin.y] as const,
+    right: [x.x - origin.x, x.y - origin.y] as const,
+    down: [y.x - origin.x, y.y - origin.y] as const,
+  };
+}
+
 /**
  * Where point `point` of the unrotated image (in image pixels, 0 to its width
  * and height, so a pixel's centre is at +0.5) lands on the presented image:

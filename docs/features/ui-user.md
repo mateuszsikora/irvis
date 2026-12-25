@@ -10,13 +10,13 @@ In the header, pick the Source: Demo (the default) or one of the cameras connect
 
 The header holds Source, a refresh button with circular arrows (tooltip and accessible name `Refresh cameras`; the arrows spin while the list loads) and Video mode. Camera profile sits in the row below, left of Start and Stop; with Demo, `Synthetic scene · no camera needed` stands before it. Video mode shows width × height · fps, for example `256 × 384 · 25 fps`. In the desktop app it lists the modes the chosen camera offers; elsewhere, and until they are read, the camera profile's modes. A mode without temperature data ends with `· image only`, for example `256 × 192 · 25 fps · image only`. With a camera such a mode can be chosen and shows the camera's picture only (see [image only](#watch-a-mode-without-temperature-data)); with Demo it is greyed out. In the browser the image-only modes are the camera profile's own, such as `256 × 192 · 25 fps · image only` of the InfiRay P2 Pro profile (the TOOLTOP T7's 256 × 192), because the browser does not tell the modes a camera offers before it is opened. The first mode with temperature data is chosen by default. When the camera offers none, as the built-in FaceTime camera of a Mac, its first image-only mode is chosen and a notice says `FaceTime HD Camera has no video mode with temperature data in the InfiRay P2 Pro profile, so it shows the image only. It is probably not the thermal camera: for temperatures, choose another camera in Source.` On Linux a mode can come without a rate (without `v4l2-ctl`, or when it lists none for that size), for example `640 × 480 · image only`; the camera's driver then picks one. When no mode can be chosen at all, for example a camera whose modes are not packed YUYV, the notice ends `It is probably not the thermal camera: choose another camera in Source.` and Start stays disabled. Start and Stop sit above the image with Ready, Connecting, Waiting for frames, Live, Demo running, Paused or Capture error status. Until the first frame arrives, an empty view explains how to begin. After Stop, the last frame stays visible as a paused image; palette, range and orientation controls continue to update it.
 
-The image, temperature scale and display toolbar occupy the main area. The right panel holds palettes, range and orientation; on narrow screens it moves below the image. Clear/Smooth/Sharp, Automatic/Manual and rotation angles use directly visible buttons with a selected state. Camera commands is an expandable section. Measurement controls are in the settings panel.
+The image, temperature scale and display toolbar occupy the main area. The right panel holds palettes, range and orientation; on narrow screens it moves below the image. Flat/3D, Clear/Smooth/Sharp, Automatic/Manual and rotation angles use directly visible buttons with a selected state. Camera commands is an expandable section. Measurement controls are in the settings panel.
 
 Below the display toolbar sit three cards. **Readings** holds the `Track min`, `Track max` and `Track centre` shortcuts (highlighted while on), the alarm status (`Alarm disabled`, `Alarm enabled — below threshold` in green or `Alarm triggered` in red) and the readings themselves, one per line. While no tracking shortcut is on and no measurement is added, it says `Turn on a tracking shortcut or add a measurement to see readings.`; with a shortcut on, the readings stay empty until the first frame arrives. Under the readings a [chart](#watch-readings-over-the-last-minute) shows their last minute, and with a line added, another one shows the [temperature along it](#see-the-temperature-along-a-line), now or [over the last minute](#see-a-line-over-the-last-minute). **Photos** holds `Capture photo`, `Open thermal photo` and `Gallery`, with All, Photos and Videos buttons on the right that filter the gallery and the recording list. **Recordings** holds recording, playback and MP4 export (see [Record, play and export video](#record-play-and-export-video)). In a mode without temperature data the Readings card is not shown.
 
 ## Watch a mode without temperature data
 
-Choose a mode ending with `· image only` in Video mode and press Start to see what the camera sends, in its own colours: for example the TOOLTOP T7's 256 × 192 mode, or a webcam. The image shows `IMAGE ONLY` and its size above it. Orientation, Scale and Clear or Smooth work as usual; Sharp is disabled (`Sharp needs temperatures, and this video mode has none.`), and contours, measurements, palettes, Difference and Peak hold, the temperature range, alarms, photos and recordings are unavailable, and the View settings panel says so under `Image only`. Camera commands stay for a mode the camera profile lists, such as the T7's 256 × 192, but not for another camera's mode. Choose a mode without `· image only` to see temperatures again.
+Choose a mode ending with `· image only` in Video mode and press Start to see what the camera sends, in its own colours: for example the TOOLTOP T7's 256 × 192 mode, or a webcam. The image shows `IMAGE ONLY` and its size above it. Orientation, Scale and Clear or Smooth work as usual; Sharp and 3D are disabled (`Sharp needs temperatures, and this video mode has none.`, and the same for `3D`), and contours, measurements, palettes, Difference and Peak hold, the temperature range, alarms, photos and recordings are unavailable, and the View settings panel says so under `Image only`. Camera commands stay for a mode the camera profile lists, such as the T7's 256 × 192, but not for another camera's mode. Choose a mode without `· image only` to see temperatures again.
 
 ## Adjust the image
 
@@ -46,6 +46,32 @@ Sharp needs a graphics processor with WebGL 2 ([browsers](web-app-user.md#suppor
 
 - `Sharp could not start: <reason> The view is back to Clear.`
 - `Sharp stopped: the graphics device was lost. The view is back to Clear.`, for example after a graphics driver restart.
+
+## See the heat as a 3D surface
+
+Choose **3D** under the image to see it as a surface: the warmer a pixel, the higher it stands, so hot spots rise as peaks. **Flat** (default) brings the picture back. The surface shows temperature, not the shape of the object: a flat wall with a warm pipe behind it has a ridge, and a deep hole as warm as its surroundings is level. Use it to look at the heat, and the readings to measure it.
+
+The bottom of the surface is the lower bound of the colour bar and the top is the upper one. Everything colder lies flat on the bottom, everything warmer flat at the top. With the automatic range the heights therefore change with the scene; a manual range or `Lock scale` holds them still. In Difference and Peak hold the heights follow the change or the peak that the colours show. Colours, rotation and mirroring are those of the flat picture, with light and shade on the slopes.
+
+Differences as small as the camera's noise are smoothed in the heights, so that an even scene lies still. With the automatic range the bottom and the top are steadied in the same way and can differ from the colour bar by as little as that noise. A real hot spot stays, even one pixel wide: with the InfiRay P2 Pro from about 0.4 °C above its surroundings, and more with a correction for a low emissivity. The colours are not smoothed. A pixel without a temperature is a hole, and so is one that Difference or Peak hold has no value for, unless **Uncertain pixels** marks it. An uncertain pixel stands as high as the certain ones around it.
+
+| To | Pointer or touch | Keyboard, after a click on the image or Tab |
+| --- | --- | --- |
+| turn it, or see it more from the side or from above | drag, or move two fingers | arrow keys (with Shift in small steps) |
+| zoom from 50% to 600% | wheel, or a pinch | `+` and `−` |
+| make it lower or taller | **Height** | Page Up and Page Down |
+| get the first view back | **Reset view** | Home |
+
+It cannot be turned upside down, and its middle stays in the middle. On a touch screen a finger that sets out up or down scrolls the page; start sideways, or use two fingers, to turn the surface. The angle, zoom and height stay when you switch to Flat and back, until the viewer closes, for example when you choose another source. They are not saved in files.
+
+Tracked minimum, maximum and centre, points, lines, areas and their extremes are marked on the surface with the labels and colours of the flat picture. The labels keep their size at any zoom and stay visible when a peak stands in front, so a marker over a peak can belong to a place behind it. To add, move or select measurements on the image, switch to Flat; the buttons and fields in the panels work in 3D too. Clear, Smooth, Sharp, Contours and Scale are for the flat picture: they are disabled in 3D and come back as they were.
+
+3D works with a camera, the demo, a recording, playing or paused, and a photo. It changes only what the screen shows: readings, alarms, photos, recordings and PNG and MP4 exports are the same as in Flat, and the 3D view itself cannot be recorded or exported.
+
+Like Sharp, it needs a graphics processor with WebGL 2 ([browsers](web-app-user.md#supported-browsers)). Without one its button is disabled and the viewer says `3D needs WebGL 2 on a graphics processor, which this browser or computer does not offer.` If it fails, the flat picture is back with a message, while the camera, playback and recording go on. Choose 3D again to retry:
+
+- `3D could not start: <reason> The view is back to the flat picture.`
+- `3D stopped: the graphics device was lost. The view is back to the flat picture.`
 
 ## See what changed, or how hot each spot got
 

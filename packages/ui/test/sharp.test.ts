@@ -1,149 +1,30 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
-  cameraProfiles,
   formatTemperature,
   IrvisReader,
   memoryByteSource,
   PALETTE_IDS,
   paletteLut,
   type RawFrame,
-  type ThermalFrame,
 } from '@irvis/core';
-import { initialAnalysis } from '../src/measurements.ts';
-import { orientedPoint } from '../src/pointer.ts';
+import { noiseGain, withoutNoise } from '../src/field.ts';
+import { imageTransform, orientedPoint } from '../src/pointer.ts';
+import { initialSettings, type Display } from '../src/render.ts';
+import { contourLevels, PIXEL, sharpColours, sharpTexels, type Contours } from '../src/sharp.ts';
+import { webGl2Available } from '../src/webgl.ts';
 import {
-  FrameRenderer,
-  initialSettings,
-  type ColourMode,
-  type Display,
-  type ViewSettings,
-} from '../src/render.ts';
-import {
-  contourLevels,
-  NO_WEBGL2,
-  noiseGain,
-  PIXEL,
-  sharpColours,
-  sharpProblem,
-  sharpTexels,
-  sharpTransform,
-  withoutNoise,
-  type Contours,
-} from '../src/sharp.ts';
-import { fake2d, fakeWebGl, type FakeWebGl } from './fake-webgl.ts';
+  SHARP,
+  analysis,
+  device,
+  fakeDevice,
+  mode,
+  profile,
+  setup,
+  thermal,
+} from './device-view.ts';
+import { fakeWebGl } from './fake-webgl.ts';
 
-const profile = cameraProfiles[0]!;
-const mode = profile.videoModes[0]!;
-const SHARP: Display = { rendering: 'sharp', contours: 0 };
-
-/** One context for each canvas, as a browser gives them; null when `next` has none left. */
-let contexts: Map<HTMLCanvasElement, FakeWebGl | null>;
-let next: () => FakeWebGl | null;
-let images: ImageData[];
-
-beforeEach(() => {
-  contexts = new Map();
-  next = () => fakeWebGl();
-  images = [];
-  vi.stubGlobal('WebGL2RenderingContext', class {});
-  vi.stubGlobal('ImageData', function (data: Uint8ClampedArray, width: number, height: number) {
-    return { data, width, height };
-  });
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
-    this: HTMLCanvasElement,
-    kind: string,
-  ) {
-    if (kind === 'webgl2') {
-      if (!contexts.has(this)) contexts.set(this, next());
-      return contexts.get(this)?.context ?? null;
-    }
-    return new Proxy(fake2d(), {
-      get: (target, name) =>
-        name === 'putImageData'
-          ? (image: ImageData) => images.push(image)
-          : (Reflect.get(target, name) as unknown),
-      set: () => true,
-    });
-  });
-});
-afterEach(() => {
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-});
-
-function thermal(
-  celsius: number[],
-  width = celsius.length,
-  uncertain?: number[],
-  cameraState: ThermalFrame['cameraState'] = { origin: 'assumed', values: {} },
-): RawFrame {
-  return {
-    kind: 'thermal',
-    frame: {
-      width,
-      height: celsius.length / width,
-      timestamp: 0,
-      raw: Uint16Array.from(celsius, (c) => (c + 100) * 4),
-      conversion: { kind: 'linear', scale: 0.25, offset: -100 },
-      cameraState,
-      uncertain: uncertain ? Uint8Array.from(uncertain) : null,
-    },
-  };
-}
-
-function setup() {
-  const stage = document.createElement('div');
-  const canvas = document.createElement('canvas'),
-    overlay = document.createElement('canvas');
-  stage.append(canvas, overlay);
-  const box = { left: 0, top: 0, width: 300, height: 200 } as DOMRect;
-  vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(box);
-  vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue(box);
-  Object.defineProperties(stage, { clientWidth: { value: 300 }, clientHeight: { value: 200 } });
-  const bounds = document.createElement('output'),
-    readouts = document.createElement('output');
-  const stopped = vi.fn<(message: string) => void>(),
-    alarm = vi.fn<(active: boolean) => void>();
-  const renderer = new FrameRenderer(
-    canvas,
-    document.createElement('canvas'),
-    bounds,
-    document.createElement('p'),
-    readouts,
-    alarm,
-    overlay,
-    stopped,
-  );
-  return {
-    renderer,
-    stage,
-    canvas,
-    overlay,
-    bounds,
-    readouts,
-    stopped,
-    alarm,
-    sharpCanvas: () => stage.querySelector<HTMLCanvasElement>('.sharp-picture'),
-    gl: () => contexts.get(stage.querySelector<HTMLCanvasElement>('.sharp-picture')!)!,
-    draw: (
-      frame: RawFrame,
-      display: Display = SHARP,
-      settings: Partial<ViewSettings> = {},
-      colours: ColourMode = 'temperature',
-    ) =>
-      renderer.draw(
-        frame,
-        profile,
-        mode,
-        { ...initialSettings, ...settings },
-        { mode: colours, start: '' },
-        display,
-      ),
-  };
-}
-const analysis = (patch: Partial<typeof initialAnalysis>) => ({
-  analysis: { ...initialAnalysis, ...patch },
-});
+fakeDevice();
 
 describe('sharp picture', () => {
   it('puts every point of the image where Clear has it, in all rotations and mirrorings', () => {
@@ -153,7 +34,7 @@ describe('sharp picture', () => {
       for (const mirrorX of [false, true])
         for (const mirrorY of [false, true]) {
           const orientation = { rotation, mirrorX, mirrorY };
-          const { origin, right, down } = sharpTransform(image, orientation, at);
+          const { origin, right, down } = imageTransform(image, orientation, at);
           for (const point of [
             { x: 0, y: 0 },
             { x: 4.5, y: 0.5 },
@@ -177,7 +58,7 @@ describe('sharp picture', () => {
     expect([view.overlay.width, view.overlay.height]).toEqual([600, 400]);
     for (const key of ['left', 'top', 'width', 'height'] as const)
       expect(sharp.style[key]).toBe(view.overlay.style[key]);
-    expect([...view.stage.children]).toEqual([view.canvas, sharp, view.overlay]);
+    expect([...view.stage.children]).toEqual([view.canvas, view.host, sharp, view.overlay]);
     expect(sharp.style.pointerEvents).toBe('none');
     // 3 × 2 pixels in 600 × 400: 200 canvas pixels for one of the image.
     const [x, y] = view.gl().uniform('right') as number[];
@@ -222,7 +103,7 @@ describe('sharp picture', () => {
     const uploaded = (...args: Parameters<ReturnType<typeof setup>['draw']>) => {
       const view = setup();
       const frames: Float32Array[] = [];
-      next = () =>
+      device.next = () =>
         fakeWebGl({
           texImage2D: (...a: unknown[]) => {
             const data = a.at(-1);
@@ -371,7 +252,7 @@ describe('contour levels', () => {
 
   it('allow for the larger noise of readings corrected for emissivity, by irvis or the camera', () => {
     const uploaded: Float32Array[] = [];
-    next = () =>
+    device.next = () =>
       fakeWebGl({
         texImage2D: (...args: unknown[]) => {
           const data = args.at(-1);
@@ -424,13 +305,13 @@ describe('contour levels', () => {
 describe('sharp on the graphics device', () => {
   it('is not offered without WebGL 2 and releases the context it tried', () => {
     const tried = fakeWebGl();
-    next = () => tried;
-    expect(sharpProblem()).toBeNull();
+    device.next = () => tried;
+    expect(webGl2Available()).toBe(true);
     expect(tried.loseContext).toHaveBeenCalledOnce();
-    next = () => null;
-    expect(sharpProblem()).toBe(NO_WEBGL2);
+    device.next = () => null;
+    expect(webGl2Available()).toBe(false);
     vi.stubGlobal('WebGL2RenderingContext', undefined);
-    expect(sharpProblem()).toBe(NO_WEBGL2);
+    expect(webGl2Available()).toBe(false);
   });
 
   it('returns to Clear once with a message when it does not start, and is tried again when chosen again', () => {
@@ -445,7 +326,7 @@ describe('sharp on the graphics device', () => {
       [() => fakeWebGl({ isContextLost: () => true }), 'The graphics device was lost.'],
     ] as const) {
       const view = setup();
-      next = broken;
+      device.next = broken;
       expect(
         view.draw(frame, SHARP, analysis({ tracking: { min: true, max: false, centre: false } })),
       ).toEqual([{ name: 'min', celsius: 20 }]);
@@ -454,21 +335,21 @@ describe('sharp on the graphics device', () => {
         [`Sharp could not start: ${reason} The view is back to Clear.`],
       ]);
       expect(view.sharpCanvas()).toBeNull();
-      for (const context of contexts.values())
+      for (const context of device.contexts.values())
         if (context) expect(context.loseContext).toHaveBeenCalled();
       view.draw(frame, { rendering: 'clear', contours: 0 });
-      next = () => fakeWebGl();
+      device.next = () => fakeWebGl();
       view.draw(frame);
       expect(view.sharpCanvas()).not.toBeNull();
       expect(view.stopped).toHaveBeenCalledOnce();
-      contexts.clear();
+      device.contexts.clear();
     }
   });
 
   it('stops when the graphics device refuses a frame of another size, and asks once per size', () => {
     let error = 'NO_ERROR';
     const context = fakeWebGl({ getError: () => error });
-    next = () => context;
+    device.next = () => context;
     const view = setup();
     view.draw(thermal([20, 21]));
     view.draw(thermal([22, 23]));
@@ -543,11 +424,13 @@ describe('what does not depend on the rendering', () => {
     { rendering: 'smooth', contours: 0 },
     { rendering: 'sharp', contours: 0 },
     { rendering: 'sharp', contours: 0.5 },
+    { rendering: 'clear', contours: 0, surface: true },
+    { rendering: 'sharp', contours: 0.5, surface: true },
   ];
   it('readings, alarm, colour bounds, photos, recording frames and the exported picture', async () => {
     const results = [];
     for (const display of displays) {
-      images = [];
+      device.images = [];
       const view = setup();
       const frame = thermal([20, 30, 40, 50, 60, 70], 3, [0, 1, 0, 0, 0, 0]);
       const settings = {
@@ -579,7 +462,7 @@ describe('what does not depend on the rendering', () => {
         alarm: view.alarm.mock.calls,
         recorded: view.renderer.recordingFrame(),
         photo: { view: photo.header.viewState, frame: await photo.readFrame(0) },
-        picture: images.map((image) => [...image.data]),
+        picture: device.images.map((image) => [...image.data]),
         drawn,
         size: [view.canvas.width, view.canvas.height],
       });
@@ -588,6 +471,6 @@ describe('what does not depend on the rendering', () => {
     expect(results[0]!.readings).toHaveLength(3);
     expect(results[0]!.drawn).toEqual([true, 0, 0, 4, 6]);
     for (const result of results.slice(1)) expect(result).toEqual(results[0]);
-    expect(JSON.stringify(results[0]!.photo.view)).not.toMatch(/sharp|contour|rendering/i);
+    expect(JSON.stringify(results[0]!.photo.view)).not.toMatch(/sharp|contour|rendering|surface/i);
   });
 });

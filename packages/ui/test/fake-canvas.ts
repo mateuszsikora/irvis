@@ -20,9 +20,13 @@ export interface Pixels {
 
 /**
  * Gives every canvas a 2D context that records into the returned map, with text
- * `character` pixels wide a character. A test restores the mock.
+ * `character` pixels wide a character. `webgl2` gives the graphics contexts, by
+ * default none. A test restores the mock.
  */
-export function recordCanvases(character = 5): (canvas: HTMLCanvasElement) => Drawing {
+export function recordCanvases(
+  character = 5,
+  webgl2: () => WebGL2RenderingContext | null = () => null,
+): (canvas: HTMLCanvasElement) => Drawing {
   const drawings = new Map<HTMLCanvasElement, { drawing: Drawing; context: unknown }>();
   function recording(canvas: HTMLCanvasElement) {
     let entry = drawings.get(canvas);
@@ -97,7 +101,9 @@ export function recordCanvases(character = 5): (canvas: HTMLCanvasElement) => Dr
     this: HTMLCanvasElement,
     kind: string,
   ) {
-    return (kind === '2d' ? recording(this).context : null) as CanvasRenderingContext2D | null;
+    return (
+      kind === '2d' ? recording(this).context : kind === 'webgl2' ? webgl2() : null
+    ) as CanvasRenderingContext2D | null;
   } as typeof HTMLCanvasElement.prototype.getContext);
   vi.stubGlobal('ImageData', function (first: Uint8ClampedArray | number, ...size: number[]) {
     if (typeof first !== 'number') return { data: first, width: size[0], height: size[1] };

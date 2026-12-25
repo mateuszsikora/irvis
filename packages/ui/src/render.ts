@@ -7,15 +7,18 @@ import {
 } from './measurements.ts';
 import { drawOverlay, type LineTrace, type Overlay } from './overlay.ts';
 import { pixelAt, sampleAt } from './line-profile.ts';
+import { contourLevels, PIXEL, SharpRenderer, type ContourStep, type SharpFrame } from './sharp.ts';
+import { noiseGain } from './field.ts';
+import type { Placement } from './pointer.ts';
 import {
-  contourLevels,
-  noiseGain,
-  PIXEL,
-  SharpRenderer,
-  type ContourStep,
-  type SharpFrame,
-  type SharpPlacement,
-} from './sharp.ts';
+  CalmValues,
+  onSurface,
+  surfaceHeights,
+  SurfaceRenderer,
+  type SurfaceFrame,
+} from './surface.ts';
+import { FIRST_VIEW, type SurfaceView } from './surface-view.ts';
+import { DevicePicture } from './webgl.ts';
 import {
   autoRange,
   exportSnapshot,
@@ -106,6 +109,8 @@ export interface Display {
   rendering: Rendering;
   /** Drawn in Sharp only. */
   contours: ContourStep;
+  /** The 3D surface instead of the flat picture, which keeps the two above for later. */
+  surface?: boolean;
 }
 
 export const initialDisplay: Display = { rendering: 'clear', contours: 0 };
@@ -201,17 +206,22 @@ export class FrameRenderer {
   private bounds: HTMLElement;
   private warning: HTMLElement;
   private overlay: HTMLCanvasElement | undefined;
-  private onSharpStopped: ((message: string) => void) | undefined;
-  /** The Sharp picture of the last frame; null when it has none or another rendering is on. */
-  private sharpFrame: SharpFrame | null = null;
-  private sharp: { canvas: HTMLCanvasElement; renderer: SharpRenderer } | null = null;
-  /** Sharp failed and is not tried again until another rendering has been chosen. */
-  private sharpFailed = false;
+  private sharp: DevicePicture<SharpFrame, Placement>;
+  /** Null when the renderer was given no place for it. */
+  private surface: DevicePicture<SurfaceFrame, SurfaceView> | null;
+  private surfaceHost: HTMLElement | undefined;
+  private surfaceView = FIRST_VIEW;
+  /** Where the heights come from; kept from frame to frame. */
+  private calm = new CalmValues();
   /**
    * `canvas` gets the picture at the image's own resolution. `overlay`, when
    * given, is a canvas laid over it on screen, where `redrawOverlay` draws the
    * measurements at screen resolution; Sharp needs it too. `onSharpStopped`
    * hears why Sharp did not start or stopped; Clear is then on screen.
+   * `surface` is for the 3D view: `host`, below the overlay in the same parent,
+   * gets its canvas and is laid over all that the parent shows, and
+   * `onStopped` hears why it did not start or stopped; the flat picture is
+   * then on screen.
    */
   constructor(
     canvas: HTMLCanvasElement,
@@ -222,9 +232,33 @@ export class FrameRenderer {
     onAlarm?: (active: boolean) => void,
     overlay?: HTMLCanvasElement,
     onSharpStopped?: (message: string) => void,
+    surface?: { host: HTMLElement; onStopped: (message: string) => void },
   ) {
     this.overlay = overlay;
-    this.onSharpStopped = onSharpStopped;
+    this.sharp = new DevicePicture({
+      name: 'Sharp',
+      fallback: 'Clear',
+      className: 'sharp-picture',
+      start: (picture, onLost) => new SharpRenderer(picture, onLost),
+      // Exactly where the overlay lies, below it.
+      insert: (picture) => overlay?.before(picture),
+      onStopped: onSharpStopped,
+    });
+    this.surfaceHost = surface?.host;
+    this.surface =
+      surface && overlay
+        ? new DevicePicture({
+            name: '3D',
+            fallback: 'the flat picture',
+            className: 'surface-picture',
+            start: (picture, onLost) => new SurfaceRenderer(picture, onLost),
+            insert: (picture) => surface.host.append(picture),
+            onStopped: (message) => {
+              this.layout = null;
+              surface.onStopped(message);
+            },
+          })
+        : null;
     this.readouts = readouts;
     this.onAlarm = onAlarm;
     this.canvas = canvas;
@@ -276,8 +310,9 @@ export class FrameRenderer {
     this.recorded = null;
     this.marks = null;
     this.lines = new Map();
-    this.sharpFrame = null;
-    if (display.rendering !== 'sharp') this.sharpFailed = false;
+    const solid = this.surface?.next(display.surface === true, display) ?? false;
+    const sharp = this.sharp.next(display.rendering === 'sharp', display) && !solid;
+    if (!solid) this.calm.clear();
     this.canvas.style.imageRendering = display.rendering === 'smooth' ? 'auto' : 'pixelated';
     if (settings.alarmGeneration !== this.alarmGeneration) {
       this.alarmState = null;
@@ -376,22 +411,20 @@ export class FrameRenderer {
     );
     this.onAlarm?.(this.alarmState.high.active);
     const automatic = autoRange(image);
-    const compared = this.compare(
-      image,
-      input.kind === 'thermal' ? input.frame.conversion : conversion!,
-      colours.mode,
-      JSON.stringify([
-        colours,
-        readingsKey(
-          { profile, mode },
-          image,
-          // A decoded frame has its gain in its camera state and conversion.
-          input.kind === 'thermal' ? undefined : String(gain),
-          frameState,
-          analysis,
-        ),
-      ]),
-    );
+    const used = input.kind === 'thermal' ? input.frame.conversion : conversion!;
+    // Another key: the values are no longer to be compared with those before.
+    const start = JSON.stringify([
+      colours,
+      readingsKey(
+        { profile, mode },
+        image,
+        // A decoded frame has its gain in its camera state and conversion.
+        input.kind === 'thermal' ? undefined : String(gain),
+        frameState,
+        analysis,
+      ),
+    ]);
+    const compared = this.compare(image, used, colours.mode, start);
     // Lock scale holds the bounds on screen, which in Peak hold are those of the peaks.
     if (settings.locked && !this.locked) this.range = this.shownRange;
     this.locked = settings.locked;
@@ -485,29 +518,47 @@ export class FrameRenderer {
           selected: m.object !== undefined && m.object === analysis.selected,
         })),
       };
-    if (display.rendering === 'sharp' && !this.sharpFailed) {
+    if (sharp || solid) {
       // The profile's noise is that of readings of a black body.
       const correction = correctionUnknown
         ? null
         : (analysis?.correction ?? (frameState ? settingsFromCamera(frameState) : null));
       const gain = correction ? noiseGain(correction, measureFrame(image).mean) : 1;
-      this.sharpFrame = {
-        width: image.width,
-        height: image.height,
-        values: shown,
-        kinds,
-        rgba,
-        range,
-        palette: settings.palette,
-        orientation: {
-          rotation: settings.rotation,
-          mirrorX: settings.mirrorX,
-          mirrorY: settings.mirrorY,
-        },
-        contours: contourLevels(display.contours, analysis?.unit ?? 'C', difference),
-        // Both frames of a difference have noise.
-        noise: (profile.sensor.netd?.kelvin ?? 0) * gain * (difference ? Math.SQRT2 : 1),
+      const { width, height } = image;
+      const orientation = {
+        rotation: settings.rotation,
+        mirrorX: settings.mirrorX,
+        mirrorY: settings.mirrorY,
       };
+      // Both frames of a difference have noise.
+      const noise = (profile.sensor.netd?.kelvin ?? 0) * gain * (difference ? Math.SQRT2 : 1);
+      if (sharp)
+        this.sharp.frame = {
+          ...{ width, height, values: shown, kinds, rgba, range, orientation, noise },
+          palette: settings.palette,
+          contours: contourLevels(display.contours, analysis?.unit ?? 'C', difference),
+        };
+      if (solid) {
+        // A compared value comes from certain readings only, now or earlier.
+        const certain = Uint8Array.from(shown, (value, i) =>
+          Number.isFinite(value) && (compared || !decoded.uncertain?.[i]) ? 1 : 0,
+        );
+        const values = { width, height, values: shown, certain, noise };
+        // A hole is what the flat picture leaves transparent, and what has no temperature at all.
+        const holes = Uint8Array.from(celsius, (value, i) =>
+          Number.isFinite(value) && rgba[i * 4 + 3] ? 0 : 1,
+        );
+        const calm = this.calm.next(
+          input,
+          start + JSON.stringify(used),
+          values,
+          range,
+          // The range of a difference follows its values whatever the settings.
+          difference || following,
+        );
+        const heights = surfaceHeights(calm.values, calm.range, holes);
+        this.surface!.frame = { width, height, heights, rgba, orientation };
+      }
     }
     this.present(decoded.width, decoded.height, settings);
     this.redrawOverlay();
@@ -603,86 +654,41 @@ export class FrameRenderer {
       ctx.drawImage(this.source, -width / 2, -height / 2);
     }
   }
-  /**
-   * Draws the last frame in Sharp on a canvas of its own, exactly where the
-   * overlay lies and below it. The picture in Clear stays under it, so there
-   * is one whenever Sharp has none, and it keeps the pointer. Without a frame
-   * to draw in Sharp it releases the graphics device.
-   */
-  private drawSharp(
-    overlay: HTMLCanvasElement,
-    layout: { width: number; height: number; placement: SharpPlacement },
-  ) {
-    const frame = this.sharpFrame;
-    if (!frame) {
-      this.stopSharp();
-      return;
-    }
-    try {
-      this.sharp ??= this.startSharp(overlay);
-      const { canvas, renderer } = this.sharp;
-      const { left, top, width, height } = overlay.style;
-      Object.assign(canvas.style, { left, top, width, height });
-      if (canvas.width !== layout.width) canvas.width = layout.width;
-      if (canvas.height !== layout.height) canvas.height = layout.height;
-      if (layout.width && layout.height && layout.placement.scale)
-        renderer.draw(frame, layout.placement);
-    } catch (e) {
-      this.failSharp(
-        `Sharp could not start: ${e instanceof Error ? e.message : String(e)} The view is back to Clear.`,
-      );
-    }
-  }
-  private startSharp(overlay: HTMLCanvasElement) {
-    // A new canvas each time: one whose context was released never gets another.
-    const canvas = document.createElement('canvas');
-    canvas.className = 'sharp-picture';
-    canvas.setAttribute('aria-hidden', 'true');
-    Object.assign(canvas.style, { position: 'absolute', pointerEvents: 'none', margin: '0' });
-    const renderer = new SharpRenderer(canvas, () =>
-      this.failSharp('Sharp stopped: the graphics device was lost. The view is back to Clear.'),
-    );
-    overlay.before(canvas);
-    return { canvas, renderer };
-  }
-  private failSharp(message: string) {
-    this.stopSharp();
-    this.sharpFrame = null;
-    this.sharpFailed = true;
-    this.onSharpStopped?.(message);
-  }
-  private stopSharp() {
-    this.sharp?.renderer.dispose();
-    this.sharp?.canvas.remove();
-    this.sharp = null;
-  }
-  /** Releases what Sharp holds on the graphics device; the last call to the renderer. */
+  /** Releases the graphics device; the last call to the renderer. */
   dispose() {
-    this.sharpFrame = null;
-    this.stopSharp();
+    this.sharp.dispose();
+    this.surface?.dispose();
   }
   /**
    * Where the overlay canvas goes, measured from the page: the part of the
    * picture (the visible canvas's content after `object-fit: contain`) that
    * its scrolling parent shows, in the parent's content pixels, and where the
-   * whole picture lies on the overlay's bitmap. Kept until `relayoutOverlay`,
-   * or until the picture's size or `devicePixelRatio` changes.
+   * whole picture lies on the overlay's bitmap. A surface gets all that the
+   * parent shows. Kept until `relayoutOverlay`, or until the picture's size,
+   * `devicePixelRatio` or the change between flat and 3D.
    */
   private layout: {
     picture: string;
+    solid: boolean;
     ratio: number;
     left: number;
     top: number;
     width: number;
     height: number;
-    placement: { left: number; top: number; scale: number };
+    placement: Placement;
   } | null = null;
-  private measureOverlay(overlay: HTMLCanvasElement, parent: HTMLElement) {
+  private measureOverlay(overlay: HTMLCanvasElement, parent: HTMLElement, solid: boolean) {
     const ratio = window.devicePixelRatio || 1;
     const box = this.canvas.getBoundingClientRect();
     const outer = parent.getBoundingClientRect();
     const fit = Math.min(box.width / this.canvas.width, box.height / this.canvas.height);
-    const picture = {
+    const shown = {
+      left: parent.scrollLeft,
+      top: parent.scrollTop,
+      width: parent.clientWidth,
+      height: parent.clientHeight,
+    };
+    const flat = {
       left:
         box.left -
         outer.left -
@@ -698,15 +704,17 @@ export class FrameRenderer {
       width: this.canvas.width * fit,
       height: this.canvas.height * fit,
     };
+    const picture = solid ? shown : flat;
     // Only what the parent shows gets a bitmap: at 200% most of the picture is scrolled away.
-    const left = Math.max(picture.left, parent.scrollLeft),
-      top = Math.max(picture.top, parent.scrollTop);
-    const right = Math.min(picture.left + picture.width, parent.scrollLeft + parent.clientWidth),
-      bottom = Math.min(picture.top + picture.height, parent.scrollTop + parent.clientHeight);
+    const left = Math.max(picture.left, shown.left),
+      top = Math.max(picture.top, shown.top);
+    const right = Math.min(picture.left + picture.width, shown.left + shown.width),
+      bottom = Math.min(picture.top + picture.height, shown.top + shown.height);
     const width = Math.max(0, Math.round((right - left) * ratio)),
       height = Math.max(0, Math.round((bottom - top) * ratio));
     this.layout = {
       picture: `${this.canvas.width}x${this.canvas.height}`,
+      solid,
       ratio,
       left,
       top,
@@ -718,12 +726,14 @@ export class FrameRenderer {
         scale: (Number.isFinite(fit) ? fit : 0) * ratio,
       },
     };
-    Object.assign(overlay.style, {
+    const style = {
       left: `${left}px`,
       top: `${top}px`,
       width: `${width / ratio}px`,
       height: `${height / ratio}px`,
-    });
+    };
+    Object.assign(overlay.style, style);
+    if (solid) Object.assign(this.surfaceHost!.style, style);
     if (overlay.width !== width) overlay.width = width;
     if (overlay.height !== height) overlay.height = height;
   }
@@ -737,7 +747,16 @@ export class FrameRenderer {
     this.redrawOverlay();
   }
   /**
-   * Draws the last frame in Sharp, when that is on, and its measurements on
+   * Looks at the surface from `view`, from the next drawing on. Whether that
+   * makes a drawing due: `redrawOverlay`, unless a frame is drawn anyway.
+   */
+  lookFrom(view: SurfaceView): boolean {
+    const changed = view !== this.surfaceView && !!this.surface?.frame;
+    this.surfaceView = view;
+    return changed;
+  }
+  /**
+   * Draws the last frame in Sharp or 3D, when that is on, and its measurements on
    * the overlay canvas, over the picture as the page lays it out, at the
    * screen's device pixels; see `measureOverlay`. Runs after every draw.
    */
@@ -746,13 +765,22 @@ export class FrameRenderer {
     const parent = overlay?.parentElement;
     if (!overlay || !parent) return;
     const ratio = window.devicePixelRatio || 1;
+    const solid = !!this.surface?.frame;
     if (
       !this.layout ||
+      this.layout.solid !== solid ||
       this.layout.ratio !== ratio ||
       this.layout.picture !== `${this.canvas.width}x${this.canvas.height}`
     )
-      this.measureOverlay(overlay, parent);
-    this.drawSharp(overlay, this.layout!);
+      this.measureOverlay(overlay, parent, solid);
+    const { width, height, placement } = this.layout!;
+    const { left, top, width: wide, height: tall } = overlay.style;
+    // Without a frame each releases its graphics device.
+    this.sharp.draw({ style: { left, top, width: wide, height: tall }, width, height }, placement);
+    this.surface?.draw(
+      { style: { left: '0px', top: '0px', width: wide, height: tall }, width, height },
+      this.surfaceView,
+    );
     this.drawMarks(overlay);
   }
   /** The measurements' part of `redrawOverlay`, at the place it last measured. */
@@ -764,7 +792,8 @@ export class FrameRenderer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, overlay.width, overlay.height);
     const marks = this.marks;
-    if (!marks || !layout.placement.scale) return;
+    const surface = this.surface?.frame;
+    if (!marks || (!surface && !layout.placement.scale)) return;
     // A label is 12 CSS pixels tall at any zoom.
     // Labels stay inside the part of the picture on screen, the overlay itself.
     drawOverlay(
@@ -774,6 +803,7 @@ export class FrameRenderer {
         ...layout.placement,
         unit: 1.5 * layout.ratio,
         labels: { left: 0, top: 0, width: layout.width, height: layout.height },
+        ...(surface && { onSurface: onSurface(surface, this.surfaceView, layout) }),
       },
       this.trace(),
     );

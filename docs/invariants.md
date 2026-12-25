@@ -475,3 +475,32 @@ Invariants 1 to 14 belong to the documentation contract, 15 to 17 to the archite
   - `packages/ui/test/line-map-viewer.test.tsx::line map in the viewer::follows a recording, stands still while paused, and starts again when moved back or for another file`
   - `packages/ui/test/line-map-viewer.test.tsx::line map in the viewer::is unavailable for a photo, and back with the camera`
   - `packages/ui/test/line-map-viewer.test.tsx::line map in the viewer::is back with the first frame of a recording opened after a photo`
+- **108.** A height in 3D is the place of the value that the colour shows in the range of the colour bar, held at the floor and the top outside it, in every colour mode; an automatic range is steadied for the heights within the noise. The colours on level ground are those of the flat picture.
+  - `packages/ui/test/surface.test.ts::heights::are the place in the colour range, held at the floor and the top, in every colour mode`
+  - `packages/ui/test/surface.test.ts::heights::have the colours of the flat picture, with isotherm, highlighted area and uncertain pixels`
+  - `packages/ui/test/gpu/surface.integration.mjs::3D on a graphics device::has the colours of the flat picture on level ground, where the markers are, in all rotations and mirrorings`
+- **109.** In 3D a pixel without a temperature is a hole, an uncertain pixel has the height of the certain ones around it, noise is smoothed in the heights only, and a hot spot one pixel wide stays. Nothing of earlier frames is left in the heights of a photo, after a jump, a new reference or another correction.
+  - `packages/ui/test/surface.test.ts::heights::leave a hole where there is no temperature or no difference, and none for an uncertain pixel`
+  - `packages/ui/test/surface.test.ts::heights::of uncertain pixels come from the certain ones around them, across any distance`
+  - `packages/ui/test/surface.test.ts::heights::have less noise, also at the border and in the corners, while the colours keep it`
+  - `packages/ui/test/surface.test.ts::heights::keep a hot spot one pixel wide, in the middle and in a corner`
+  - `packages/ui/test/surface.test.ts::heights::stand still over a still scene, and follow a real change at once`
+  - `packages/ui/test/surface.test.ts::heights::do not move together with the noise of an automatic range, and follow its real change`
+  - `packages/ui/test/surface.test.ts::heights::keep nothing of the frames before a photo, a jump, a new reference or another correction`
+  - `packages/ui/test/gpu/surface.integration.mjs::3D on a graphics device::raises a hot spot one pixel wide, with its marker on the tip, in front of what is behind it`
+  - `packages/ui/test/gpu/surface.integration.mjs::3D on a graphics device::leaves a hole open, and shades slopes without another hue`
+- **110.** The surface cannot be turned upside down or lost from sight, and the first view shows all of it.
+  - `packages/ui/test/surface-view.test.ts::moving around the surface::turns without end but keeps tilt, zoom and height inside their limits`
+  - `packages/ui/test/surface-view.test.ts::moving around the surface::never loses the surface from sight nor shows it upside down`
+  - `packages/ui/test/surface-view.test.ts::moving around the surface::shows the whole surface in the first view and from above, at any height`
+- **111.** 3D changes only the screen: readings, alarm, colour bounds, photos, recording frames and the picture that exports enlarge are the same as in the flat picture, and the choices for that picture come back unchanged.
+  - `packages/ui/test/sharp.test.ts::what does not depend on the rendering::readings, alarm, colour bounds, photos, recording frames and the exported picture`
+  - `packages/ui/test/rendering.test.tsx::3D controls::switch between flat and 3D, and leave what is for the flat picture unchanged`
+  - `packages/ui/test/rendering.test.tsx::3D controls::release the graphics device when the viewer closes, and do not reach an MP4 export`
+- **112.** When 3D does not start or its graphics device is lost, the flat picture returns with a message and frames go on. 3D draws only for a new frame, view or place, and leaving it releases the device.
+  - `packages/ui/test/surface.test.ts::the surface on the graphics device::returns to the flat picture once with a message when it does not start, and is tried again when chosen again`
+  - `packages/ui/test/surface.test.ts::the surface on the graphics device::returns to the flat picture with a message when the device is lost, and frames go on`
+  - `packages/ui/test/surface.test.ts::the surface on the graphics device::fills the stage and draws again only for a new frame, view or place`
+  - `packages/ui/test/surface.test.ts::the surface on the graphics device::is released on leaving 3D, for frames without temperatures and with the renderer`
+  - `packages/ui/test/rendering.test.tsx::3D controls::return to the flat picture with a message when 3D does not start or the device is lost`
+  - `packages/ui/test/gpu/surface.integration.mjs::3D on a graphics device::turns in the viewer, draws nothing while nothing changes, and survives a lost device`

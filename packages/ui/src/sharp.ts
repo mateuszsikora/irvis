@@ -5,16 +5,15 @@
 import {
   celsiusDeltaToUnit,
   celsiusToUnit,
-  DEFAULT_CORRECTION,
   paletteLut,
   PALETTE_SIZE,
-  temperatureCorrection,
-  type CorrectionSettings,
   type PaletteId,
   type TemperatureRange,
   type TemperatureUnit,
 } from '@irvis/core';
-import { imagePoint, type Orientation } from './pointer.ts';
+import { fillMissing, withoutNoise } from './field.ts';
+import { imageTransform, type Orientation, type Placement } from './pointer.ts';
+import { DeviceRenderer } from './webgl.ts';
 
 /** The distances between contour lines, in degrees of the selected unit; 0 draws none. */
 export const CONTOUR_STEPS = [0, 0.5, 1, 2, 5] as const;
@@ -57,13 +56,6 @@ export interface SharpFrame {
   noise: number;
 }
 
-/** Where the presented picture lies on the canvas, in its pixels. */
-export interface SharpPlacement {
-  left: number;
-  top: number;
-  scale: number;
-}
-
 /**
  * Contour levels in `unit`: whole multiples of `step` on its scale, or, for a
  * difference, of its degrees without the offset between the scales. No change
@@ -84,162 +76,8 @@ export function contourLevels(
   };
 }
 
-/**
- * How many times larger the camera's noise is in readings around `celsius`
- * that have been corrected with `correction`, by the camera, irvis or both: a
- * low emissivity makes it larger. 1 for a black body.
- */
-export function noiseGain(correction: CorrectionSettings, celsius: number): number {
-  // Back to what the sensor saw, and from there half a kelvin to either side.
-  const sensed = temperatureCorrection(
-    DEFAULT_CORRECTION,
-    correction,
-  )(celsius - correction.offsetKelvin);
-  const corrected = temperatureCorrection(correction);
-  const gain = corrected(sensed + 0.5) - corrected(sensed - 0.5);
-  return Number.isFinite(gain) ? gain : 1;
-}
-
 /** How far, in pixels, the filter reads beyond the pixel it draws. */
 const REACH = 2;
-
-/**
- * Stands in for the missing values that the filter can reach from a pixel with
- * one: the mean of the neighbours that have one, so that a missing value adds
- * nothing of its own to the colours around it. Changes `field`; missing values
- * out of reach stay 0.
- */
-function fillMissing(field: Float32Array, width: number, height: number, known: Uint8Array) {
-  const without = new Uint8Array(known.length);
-  let missing: number[] = [];
-  for (let i = 0; i < known.length; i++) {
-    if (known[i]) continue;
-    without[i] = 1;
-    missing.push(i);
-  }
-  // Each pass fills one ring more around the pixels that have a value.
-  for (let ring = 0; ring < REACH && missing.length; ring++) {
-    const filled: [number, number][] = [];
-    missing = missing.filter((i) => {
-      const x = i % width,
-        y = (i - x) / width;
-      let sum = 0,
-        count = 0;
-      for (let v = Math.max(0, y - 1); v <= Math.min(height - 1, y + 1); v++)
-        for (let u = Math.max(0, x - 1); u <= Math.min(width - 1, x + 1); u++) {
-          const j = v * width + u;
-          if (without[j]) continue;
-          sum += field[j]!;
-          count++;
-        }
-      if (count) filled.push([i, sum / count]);
-      return !count;
-    });
-    for (const [i, mean] of filled) {
-      field[i] = mean;
-      without[i] = 0;
-    }
-  }
-}
-
-/** Pixels in each direction that `withoutNoise` averages. */
-const CALM_RADIUS = 3;
-/**
- * How far, in standard deviations of the noise, the medians of a pair may be
- * from the middle one, both together, before the pair does not count.
- */
-const CALM_LIMIT = 6;
-/** A value further than this from its median, in the same unit, is a detail and not noise. */
-const CALM_DETAIL = 5;
-
-/**
- * Each value's median with the pairs around it, in 3 × 3 pixels: enough
- * without noise to tell a slope from an edge. A detail smaller than the median
- * can see, such as one hot pixel, keeps its value.
- */
-function medians(
-  field: Float32Array,
-  width: number,
-  height: number,
-  known: Uint8Array,
-  noise: number,
-) {
-  const out = new Float32Array(field.length);
-  const around = [1, width - 1, width, width + 1];
-  const sorted = new Float32Array(9);
-  for (let y = 0; y < height; y++)
-    for (let x = 0; x < width; x++) {
-      const i = y * width + x;
-      const own = field[i]!;
-      sorted[0] = own;
-      let count = 1;
-      const across = x > 0 && x < width - 1,
-        down = y > 0 && y < height - 1;
-      for (let k = 0; k < 4; k++) {
-        const away = around[k]!;
-        if ((k !== 2 && !across) || (k !== 0 && !down)) continue;
-        if (!known[i + away] || !known[i - away]) continue;
-        for (let j = i - away; j <= i + away; j += 2 * away) {
-          const value = field[j]!;
-          let at = count++;
-          for (; at > 0 && sorted[at - 1]! > value; at--) sorted[at] = sorted[at - 1]!;
-          sorted[at] = value;
-        }
-      }
-      const median = sorted[count >> 1]!;
-      out[i] = Math.abs(own - median) > CALM_DETAIL * noise ? own : median;
-    }
-  return out;
-}
-
-/**
- * The field that contours follow: each value averaged with the pairs of values
- * on opposite sides of it. On nearly even ground the noise would otherwise
- * cross a level many times and break its line into specks, and make it ragged
- * elsewhere. The two of a pair on an even slope, however steep, have the same
- * mean as the pixel between them, so averaging does not move the slope's lines,
- * also not at the image's border and beside a missing value. Where the mean
- * of a pair differs by more than noise does, at an edge, it does not count; its
- * weight falls to 0 gradually, because a sudden limit makes lines ragged.
- */
-export function withoutNoise(
-  field: Float32Array<ArrayBuffer>,
-  width: number,
-  height: number,
-  known: Uint8Array,
-  noise: number,
-): Float32Array<ArrayBuffer> {
-  const guide = medians(field, width, height, known, noise);
-  const scale = 1 / (CALM_LIMIT * noise) ** 2;
-  const out = new Float32Array(field.length);
-  for (let y = 0; y < height; y++) {
-    const down = Math.min(CALM_RADIUS, y, height - 1 - y);
-    for (let x = 0; x < width; x++) {
-      const i = y * width + x;
-      if (!known[i]) continue;
-      const across = Math.min(CALM_RADIUS, x, width - 1 - x);
-      const own = 2 * field[i]!,
-        middle = 2 * guide[i]!;
-      let sum = 0,
-        weights = 1;
-      for (let v = 0; v <= down; v++)
-        // One of each pair: the rows below, and the rest of this one.
-        for (let u = v ? -across : 1; u <= across; u++) {
-          const one = i + v * width + u,
-            other = i - v * width - u;
-          if (!known[one] || !known[other]) continue;
-          const off = guide[one]! + guide[other]! - middle;
-          const near = 1 - off * off * scale;
-          if (near <= 0) continue;
-          const weight = near * near;
-          sum += weight * (field[one]! + field[other]! - own);
-          weights += 2 * weight;
-        }
-      out[i] = field[i]! + sum / weights;
-    }
-  }
-  return out;
-}
 
 /**
  * What the shader reads for each pixel, RGBA: the value, its kind, and the
@@ -258,8 +96,8 @@ export function sharpTexels(
   }
   const calm = contours && noise > 0 ? withoutNoise(field, width, height, known, noise) : null;
   if (known.includes(0)) {
-    fillMissing(field, width, height, known);
-    if (calm) fillMissing(calm, width, height, known);
+    fillMissing(field, width, height, known, REACH);
+    if (calm) fillMissing(calm, width, height, known, REACH);
   }
   const texels = new Float32Array(values.length * 4);
   for (let i = 0; i < values.length; i++) {
@@ -295,27 +133,6 @@ export function sharpColours(palette: PaletteId): Uint8Array<ArrayBuffer> {
     }
   });
   return texels;
-}
-
-/**
- * From a canvas pixel to a point of the unrotated image, in image pixels:
- * `origin + x × right + y × down`, x and y from the canvas's top-left corner.
- */
-export function sharpTransform(
-  image: { width: number; height: number },
-  orientation: Orientation,
-  at: SharpPlacement,
-) {
-  const point = (x: number, y: number) =>
-    imagePoint({ x: (x - at.left) / at.scale, y: (y - at.top) / at.scale }, image, orientation);
-  const origin = point(0, 0),
-    x = point(1, 0),
-    y = point(0, 1);
-  return {
-    origin: [origin.x, origin.y] as const,
-    right: [x.x - origin.x, x.y - origin.y] as const,
-    down: [y.x - origin.x, y.y - origin.y] as const,
-  };
 }
 
 const VERTEX = `#version 300 es
@@ -405,168 +222,33 @@ void main() {
   colour.rgb = mix(colour.rgb, vec3(line), 1.0 - away / slope);
 }`;
 
-/**
- * Only a real graphics processor: software WebGL would hold up the page, the
- * camera and a recording with it.
- */
-const CONTEXT: WebGLContextAttributes = {
-  alpha: true,
-  antialias: false,
-  depth: false,
-  stencil: false,
-  failIfMajorPerformanceCaveat: true,
-};
-
 const NO_CONTOURS: Contours = { step: 0, factor: 1, offset: 0, zero: true };
 
-/** Why Sharp is disabled without the GPU support it needs. */
-export const NO_WEBGL2 =
-  'Sharp needs WebGL 2 on a graphics processor, which this browser or computer does not offer.';
-
-function release(gl: WebGL2RenderingContext) {
-  gl.getExtension('WEBGL_lose_context')?.loseContext();
-}
-
-/** Why Sharp cannot be offered here, or null. Tries a context and releases it. */
-export function sharpProblem(): string | null {
-  if (typeof WebGL2RenderingContext === 'undefined') return NO_WEBGL2;
-  const gl = document.createElement('canvas').getContext('webgl2', CONTEXT);
-  if (!gl) return NO_WEBGL2;
-  release(gl);
-  return null;
-}
-
-/**
- * Draws frames on `canvas`, which belongs to it and cannot be used again after
- * `dispose`. The constructor throws when the graphics device does not start.
- */
-export class SharpRenderer {
-  private canvas: HTMLCanvasElement;
-  private gl: WebGL2RenderingContext;
-  private lost: () => void;
-  private program: WebGLProgram;
-  private vertices: WebGLVertexArrayObject;
-  private textures: Record<'values' | 'blocks' | 'colours', WebGLTexture>;
+/** Draws frames in Sharp. */
+export class SharpRenderer extends DeviceRenderer<SharpFrame, Placement> {
   private palette: PaletteId | null = null;
-  private frame: SharpFrame | null = null;
 
-  /** `onLost` hears when the browser takes the graphics device away; `dispose` is then due. */
   constructor(canvas: HTMLCanvasElement, onLost: () => void) {
-    const gl = canvas.getContext('webgl2', CONTEXT);
-    if (!gl) throw new Error('WebGL 2 is unavailable.');
-    this.canvas = canvas;
-    this.gl = gl;
-    this.lost = onLost;
-    canvas.addEventListener('webglcontextlost', this.lost);
-    try {
-      this.program = this.link();
-      this.vertices = gl.createVertexArray();
-      const texture = (unit: number, name: string) => {
-        const created = gl.createTexture();
-        gl.activeTexture(gl.TEXTURE0 + unit);
-        gl.bindTexture(gl.TEXTURE_2D, created);
-        for (const [key, value] of [
-          [gl.TEXTURE_MIN_FILTER, gl.NEAREST],
-          [gl.TEXTURE_MAG_FILTER, gl.NEAREST],
-          [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
-          [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
-        ] as const)
-          gl.texParameteri(gl.TEXTURE_2D, key, value);
-        gl.uniform1i(this.uniform(name), unit);
-        return created;
-      };
-      gl.useProgram(this.program);
-      gl.bindVertexArray(this.vertices);
-      this.textures = {
-        values: texture(0, 'values'),
-        blocks: texture(1, 'blocks'),
-        colours: texture(2, 'colours'),
-      };
-      if (gl.isContextLost()) throw new Error('The graphics device was lost.');
-    } catch (e) {
-      canvas.removeEventListener('webglcontextlost', this.lost);
-      release(gl);
-      throw e;
-    }
-  }
-
-  private link(): WebGLProgram {
-    const { gl } = this;
-    const program = gl.createProgram();
-    const shaders = (
-      [
-        [gl.VERTEX_SHADER, VERTEX],
-        [gl.FRAGMENT_SHADER, FRAGMENT],
-      ] as const
-    ).map(([type, source]) => {
-      const shader = gl.createShader(type);
-      if (!shader) throw new Error('The graphics device was lost.');
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      gl.attachShader(program, shader);
-      return shader;
+    super(canvas, onLost, {
+      vertex: VERTEX,
+      fragment: FRAGMENT,
+      textures: ['values', 'blocks', 'colours'],
     });
-    gl.linkProgram(program);
-    if (gl.isContextLost()) throw new Error('The graphics device was lost.');
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS))
-      throw new Error(
-        [gl.getProgramInfoLog(program), ...shaders.map((s) => gl.getShaderInfoLog(s))]
-          .map((log) => log?.trim())
-          .filter(Boolean)
-          .join(' ') || 'The graphics program did not link.',
-      );
-    // The program keeps them for as long as it lives.
-    for (const shader of shaders) gl.deleteShader(shader);
-    return program;
   }
 
-  private uniform(name: string) {
-    return this.gl.getUniformLocation(this.program, name);
+  protected override upload(frame: SharpFrame) {
+    const { width, height, palette } = frame;
+    this.texture('values', 'RGBA32F', width, height, sharpTexels(frame));
+    this.texture('blocks', 'RGBA8', width, height, frame.rgba);
+    if (palette !== this.palette)
+      this.texture('colours', 'RGBA8', PALETTE_SIZE, 2, sharpColours(palette));
+    this.palette = palette;
   }
 
-  /**
-   * Draws `frame`, uploading it unless it is the one drawn last, over the whole
-   * canvas. Throws when the graphics device does not take it.
-   */
-  draw(frame: SharpFrame, at: SharpPlacement) {
+  protected override render(frame: SharpFrame, at: Placement) {
     const { gl } = this;
-    if (frame !== this.frame) {
-      const { width, height } = frame;
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.textures.values);
-      gl.texImage2D(
-        ...([gl.TEXTURE_2D, 0, gl.RGBA32F, width, height, 0, gl.RGBA, gl.FLOAT] as const),
-        sharpTexels(frame),
-      );
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, this.textures.blocks);
-      gl.texImage2D(
-        ...([gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE] as const),
-        // WebGL takes a Uint8Array for bytes; this is a view of the same ones.
-        new Uint8Array(frame.rgba.buffer, frame.rgba.byteOffset, frame.rgba.length),
-      );
-      if (frame.palette !== this.palette) {
-        gl.activeTexture(gl.TEXTURE2);
-        gl.bindTexture(gl.TEXTURE_2D, this.textures.colours);
-        gl.texImage2D(
-          ...([gl.TEXTURE_2D, 0, gl.RGBA8, PALETTE_SIZE, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE] as const),
-          sharpColours(frame.palette),
-        );
-      }
-      // A refused texture leaves an old or empty picture without a word. Asking
-      // makes the page wait for the device, so only for textures of a new size.
-      if (width !== this.frame?.width || height !== this.frame.height) {
-        const error = gl.getError();
-        if (gl.isContextLost()) throw new Error('The graphics device was lost.');
-        if (error !== gl.NO_ERROR)
-          throw new Error(`The graphics device refused a picture of ${width} × ${height} pixels.`);
-      }
-      this.palette = frame.palette;
-      this.frame = frame;
-    }
-    const { origin, right, down } = sharpTransform(frame, frame.orientation, at);
+    const { origin, right, down } = imageTransform(frame, frame.orientation, at);
     const { step, factor, offset, zero } = frame.contours ?? NO_CONTOURS;
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.uniform1f(this.uniform('height'), this.canvas.height);
     gl.uniform2f(this.uniform('origin'), ...origin);
     gl.uniform2f(this.uniform('right'), ...right);
@@ -574,15 +256,5 @@ export class SharpRenderer {
     gl.uniform2f(this.uniform('range'), frame.range.minCelsius, frame.range.maxCelsius);
     gl.uniform4f(this.uniform('contours'), step, factor, offset, zero ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-  }
-
-  /** Frees the graphics memory and the context at once, not when the canvas is collected. */
-  dispose() {
-    const { gl } = this;
-    this.canvas.removeEventListener('webglcontextlost', this.lost);
-    for (const texture of Object.values(this.textures)) gl.deleteTexture(texture);
-    gl.deleteVertexArray(this.vertices);
-    gl.deleteProgram(this.program);
-    release(gl);
   }
 }

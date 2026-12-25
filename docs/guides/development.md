@@ -294,6 +294,6 @@ The solution includes `packages/media`, a DOM-capable npm workspace for recordin
 
 `npm run test:parity` runs the separate Vitest/Playwright Node, Chromium, WebKit and Electron comparison. Install browsers with `npx playwright install chromium webkit` first; see [the testing guide](testing.md#cross-runtime-acceptance-21) for system dependencies, exact comparison semantics and scope. This command is a local acceptance check and is not currently run by CI.
 
-### Sharp rendering
+### Sharp and 3D
 
-`npm run test:gpu` runs the Sharp shader in Chromium and WebKit on the computer's graphics processor ([testing guide](testing.md#sharp-on-a-graphics-device)). It is a local check that CI does not run.
+`npm run test:gpu` runs the shaders of Sharp and of the 3D view in Chromium and WebKit on the computer's graphics processor ([testing guide](testing.md#sharp-and-3d-on-a-graphics-device)). It is a local check that CI does not run.
