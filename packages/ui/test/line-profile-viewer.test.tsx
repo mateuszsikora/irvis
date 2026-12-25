@@ -113,9 +113,13 @@ const select = (id: string) =>
   fireEvent.change(screen.getByLabelText('Selected object'), { target: { value: id } });
 const add = (kind: string) => fireEvent.click(screen.getByText(`Add ${kind}`));
 const line = (id: number): Measurement => ({ id, kind: 'Line', x: 0, y: 0, x2: 100, y2: 0 });
-/** A photo of `celsius` with `objects`, the last of them selected if `selected`. */
-const snapshot = (celsius: number, objects: Measurement[], selected: number | null = null) =>
-  exportSnapshot(thermal(celsius), {
+/** A photo with `objects`, of a frame or of `thermal` from a temperature. */
+const snapshot = (
+  photo: number | ThermalFrame,
+  objects: Measurement[],
+  selected: number | null = null,
+) =>
+  exportSnapshot(typeof photo === 'number' ? thermal(photo) : photo, {
     profile,
     path: 'exact',
     fps: 25,
@@ -204,6 +208,17 @@ describe('line profile in the viewer', () => {
     frame(20);
     await waitFor(() => expect(labels()).toContain('max 23.0 °C'));
     expect(shown()).toBe('Line 2');
+  });
+  it('shows a photo whose temperatures are too large for the axis to count in steps', async () => {
+    setup();
+    const huge: ThermalFrame = {
+      ...thermal(0),
+      raw: new Uint16Array(25),
+      conversion: { kind: 'linear', scale: 1, offset: 2e15 },
+    };
+    await openPhoto(await snapshot(huge, [line(1)]));
+    await waitFor(() => expect(labels()).toContain('max 2000000000000000.0 °C'));
+    expect(shown()).toBe('Line 1');
   });
   it('follows a playing recording and stays while it is paused', async () => {
     setup();

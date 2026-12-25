@@ -51,12 +51,15 @@ export function temperatureAxis(min: number, max: number, unit: TemperatureUnit)
   const step = [1, 2, 5, 10].map((n) => n * magnitude).find((s) => s >= rough * (1 - 1e-9))!;
   const digits = step < 1 ? 1 : 0;
   const ticks: { value: number; label: string }[] = [];
-  for (let i = Math.ceil(lower / step - 1e-9); i * step <= upper + step * 1e-9; i++)
+  for (let i = Math.ceil(lower / step - 1e-9); i * step <= upper + step * 1e-9; i++) {
     // `i || 0`: the ceiling of a small negative number is -0.
     ticks.push({
       value: i * step,
       label: `${((i || 0) * step).toFixed(digits)} ${unitSymbol(unit)}`,
     });
+    // A file can hold temperatures so large that adding 1 changes nothing.
+    if (i + 1 === i) break;
+  }
   return { lower, upper, ticks };
 }
 
